@@ -5,6 +5,7 @@ import { cleanName, isOffensive } from './names.js';
 const MAX_PLAYERS = 8;
 const MODES = ['race', 'fun'];
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const BODIES = ['racer', 'muscle', 'buggy', 'formula', 'truck'];
 
 const num = (v, fallback = 0) => {
   const f = Number(v);
@@ -40,7 +41,7 @@ export class PartyRoom {
 
   // send(message) delivers to that player's browser
   addPlayer(send) {
-    const p = { id: String(++this.nextId), send, name: 'Racer', color: '#ff4757', item: null, tp: -1e9, finished: false, time: null, lastSeen: Date.now() };
+    const p = { id: String(++this.nextId), send, name: 'Racer', color: '#ff4757', body: 'racer', item: null, tp: -1e9, finished: false, time: null, lastSeen: Date.now() };
     this.players.set(p.id, p);
     if (!this.hostId) this.hostId = p.id;
     return p;
@@ -62,7 +63,7 @@ export class PartyRoom {
   snapshot() {
     const snap = {
       code: this.code, hostId: this.hostId, state: this.state, settings: this.settings,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, body: p.body })),
     };
     if (this.state === 'racing' && this.race) snap.race = { ...this.race, boxes: this.boxes };
     return snap;
@@ -79,6 +80,7 @@ export class PartyRoom {
     const name = cleanName(m.name).slice(0, 16);
     p.name = name && !isOffensive(name) ? name : 'Racer';
     if (COLOR_RE.test(String(m.color || ''))) p.color = m.color;
+    if (BODIES.includes(m.body)) p.body = m.body;
   }
 
   rollItem(p) {

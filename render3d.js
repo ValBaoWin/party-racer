@@ -484,56 +484,105 @@ function buildSky(th) {
 
 // ------------------------------------------------------------------ cars
 
-function buildCar(hex) {
+// Car bodies are looks only: every body has the same size and handling, so times stay fair.
+export const BODIES = [
+  { id: 'racer', name: 'Racer' },
+  { id: 'muscle', name: 'Muscle' },
+  { id: 'buggy', name: 'Buggy' },
+  { id: 'formula', name: 'Formula' },
+  { id: 'truck', name: 'Pickup' },
+];
+
+// parts: [material, x, y, z, sx, sy, sz] (x forward, y up, z sideways); wheels: [x, z, radius]
+const BODY_SHAPES = {
+  racer: {
+    parts: [['paint', 0, 9, 0, 44, 8, 23], ['paint', 18, 7, 0, 12, 5, 21], ['glass', -2, 16.5, 0, 20, 7, 18], ['paint', -4, 20.5, 0, 15, 1.6, 17],
+      ['white', 2, 13.2, 0, 34, 0.5, 5], ['dark', -21, 19, 0, 5, 1.6, 24], ['dark', -20, 15, 7, 2, 7, 2], ['dark', -20, 15, -7, 2, 7, 2]],
+    wheels: [[13, 11.5, 5], [13, -11.5, 5], [-13, 11.5, 5], [-13, -11.5, 5]], wheelWidth: 4.5,
+    head: [22.2, 9, 7], tail: [-22.2, 10, 7.5], flame: [-34, 9],
+  },
+  muscle: {
+    parts: [['paint', 0, 9.5, 0, 50, 9, 25], ['glass', -6, 16.8, 0, 18, 6, 20], ['paint', -7, 20.2, 0, 14, 1.4, 19], ['dark', 12, 14.6, 0, 9, 2.2, 8],
+      ['white', 2, 14.1, 3.5, 46, 0.4, 3], ['white', 2, 14.1, -3.5, 46, 0.4, 3], ['paint', -23.5, 15, 0, 3, 2, 24]],
+    wheels: [[15, 12.5, 5], [15, -12.5, 5], [-15, 12.5, 6.2], [-15, -12.5, 6.2]], wheelWidth: 6,
+    head: [25.2, 9.5, 8], tail: [-25.2, 11, 8.5], flame: [-37, 9],
+  },
+  buggy: {
+    parts: [['paint', 0, 11, 0, 32, 7, 17], ['paint', 15, 9, 0, 8, 5, 13], ['dark', -4, 15.5, 0, 9, 4, 10],
+      ['dark', 6, 19.5, 8, 1.6, 14, 1.6], ['dark', 6, 19.5, -8, 1.6, 14, 1.6], ['dark', -10, 19.5, 8, 1.6, 14, 1.6], ['dark', -10, 19.5, -8, 1.6, 14, 1.6],
+      ['dark', -2, 26.5, 8, 17.6, 1.6, 1.6], ['dark', -2, 26.5, -8, 17.6, 1.6, 1.6], ['dark', 6, 26.5, 0, 1.6, 1.6, 17.6], ['dark', -10, 26.5, 0, 1.6, 1.6, 17.6]],
+    wheels: [[12, 13.5, 7], [12, -13.5, 7], [-12, 13.5, 7], [-12, -13.5, 7]], wheelWidth: 6,
+    head: [19.2, 9.5, 4.5], tail: [-16.2, 11, 6], flame: [-27, 11],
+  },
+  formula: {
+    parts: [['paint', 0, 7, 0, 40, 5, 10], ['paint', 24, 6, 0, 12, 3.5, 6], ['paint', -4, 7, 8, 18, 5, 6], ['paint', -4, 7, -8, 18, 5, 6],
+      ['dark', 3, 10.2, 0, 10, 2, 6], ['white', 0, 12.5, 0, 5, 4.5, 5], ['dark', 31, 3.5, 0, 5, 1, 30],
+      ['paint', -22, 18, 0, 6, 1.5, 26], ['dark', -21, 12.5, 6, 2, 10, 1.5], ['dark', -21, 12.5, -6, 2, 10, 1.5]],
+    wheels: [[18, 13, 5.5], [18, -13, 5.5], [-14, 13, 6.5], [-14, -13, 6.5]], wheelWidth: 6,
+    head: null, tail: [-25.2, 12, 0], flame: [-31, 8],
+  },
+  truck: {
+    parts: [['paint', 0, 11, 0, 46, 8, 24], ['glass', 4.5, 20.5, 0, 18.4, 5, 22.4], ['paint', 4.5, 24.5, 0, 18, 3, 22], ['paint', 4.5, 16.5, 0, 18, 3, 22],
+      ['paint', -14, 17, 11.3, 18, 4, 1.4], ['paint', -14, 17, -11.3, 18, 4, 1.4], ['paint', -22.3, 17, 0, 1.4, 4, 24], ['dark', 23.3, 9, 0, 1, 3, 22]],
+    wheels: [[14, 12, 7], [14, -12, 7], [-14, 12, 7], [-14, -12, 7]], wheelWidth: 5,
+    head: [23.2, 12.5, 8], tail: [-23.2, 13, 9], flame: [-34, 11],
+  },
+};
+
+function buildCar(hex, body = 'racer', ghost = false) {
+  const shape = BODY_SHAPES[body] || BODY_SHAPES.racer;
   const car = new THREE.Group();
   const tilt = new THREE.Group();
   car.add(tilt);
-  const paint = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.3, metalness: 0.35 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#1a1a22', roughness: 0.6 });
-  const glass = new THREE.MeshStandardMaterial({ color: '#16202e', roughness: 0.08, metalness: 0.8 });
+  const look = (m) => {
+    if (ghost) Object.assign(m, { transparent: true, opacity: 0.38, depthWrite: false });
+    return m;
+  };
+  const mats = {
+    paint: look(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.3, metalness: 0.35 })),
+    dark: look(new THREE.MeshStandardMaterial({ color: '#1a1a22', roughness: 0.6 })),
+    glass: look(new THREE.MeshStandardMaterial({ color: '#16202e', roughness: 0.08, metalness: 0.8 })),
+    white: look(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })),
+  };
   const add = (geo, mat, x, y, z, sx, sy, sz, parent = tilt) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
-    m.castShadow = true;
+    m.castShadow = !ghost;
     parent.add(m);
     return m;
   };
-  add(GEO.box, paint, 0, 9, 0, 44, 8, 23);
-  add(GEO.box, paint, 18, 7, 0, 12, 5, 21);
-  add(GEO.box, glass, -2, 16.5, 0, 20, 7, 18);
-  add(GEO.box, paint, -4, 20.5, 0, 15, 1.6, 17);
-  add(GEO.box, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }), 2, 13.2, 0, 34, 0.5, 5);
-  add(GEO.box, dark, -21, 19, 0, 5, 1.6, 24);
-  add(GEO.box, dark, -20, 15, 7, 2, 7, 2);
-  add(GEO.box, dark, -20, 15, -7, 2, 7, 2);
-  const headMat = new THREE.MeshBasicMaterial({ color: '#fff8d0' });
-  add(GEO.box, headMat, 22.2, 9, 7, 1, 2.5, 5);
-  add(GEO.box, headMat, 22.2, 9, -7, 1, 2.5, 5);
-  const tailMat = new THREE.MeshBasicMaterial({ color: '#ff1e3c' });
-  add(GEO.box, tailMat, -22.2, 10, 7.5, 1, 2.5, 6);
-  add(GEO.box, tailMat, -22.2, 10, -7.5, 1, 2.5, 6);
+  for (const [mat, ...dims] of shape.parts) add(GEO.box, mats[mat], ...dims);
+  const headMat = look(new THREE.MeshBasicMaterial({ color: '#fff8d0' }));
+  if (shape.head) {
+    const [hx, hy, hz] = shape.head;
+    add(GEO.box, headMat, hx, hy, hz, 1, 2.5, 5);
+    add(GEO.box, headMat, hx, hy, -hz, 1, 2.5, 5);
+  }
+  const tailMat = look(new THREE.MeshBasicMaterial({ color: '#ff1e3c' }));
+  const [tx, ty, tz] = shape.tail;
+  add(GEO.box, tailMat, tx, ty, tz, 1, 2.5, 6);
+  if (tz) add(GEO.box, tailMat, tx, ty, -tz, 1, 2.5, 6);
 
   const wheels = [];
-  const wheelGeo = new THREE.CylinderGeometry(5, 5, 4.5, 12);
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#c9ccd6', metalness: 0.7, roughness: 0.3 });
-  [[13, 11.5], [13, -11.5], [-13, 11.5], [-13, -11.5]].forEach(([x, z], k) => {
+  const rimMat = look(new THREE.MeshStandardMaterial({ color: '#c9ccd6', metalness: 0.7, roughness: 0.3 }));
+  shape.wheels.forEach(([x, z, r], k) => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 5, z);
+    pivot.position.set(x, r, z);
     tilt.add(pivot);
-    const w = new THREE.Mesh(wheelGeo, dark);
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, shape.wheelWidth, 12), mats.dark);
     w.rotation.x = Math.PI / 2;
-    w.castShadow = true;
+    w.castShadow = !ghost;
     pivot.add(w);
     const rim = new THREE.Mesh(GEO.cyl, rimMat);
-    rim.scale.set(6, 4.8, 6); // slightly wider than the tyre so it shows on both sides
+    rim.scale.set(r * 1.2, shape.wheelWidth + 0.3, r * 1.2); // slightly wider than the tyre so it shows on both sides
     w.add(rim);
     wheels.push({ pivot, mesh: w, front: k < 2 });
   });
 
   const flame = new THREE.Mesh(new THREE.ConeGeometry(5, 22, 7), new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: 0.9 }));
   flame.rotation.z = Math.PI / 2;
-  flame.position.set(-34, 9, 0);
+  flame.position.set(shape.flame[0], shape.flame[1], 0);
   flame.visible = false;
   tilt.add(flame);
   const shield = new THREE.Mesh(new THREE.SphereGeometry(34, 20, 14), new THREE.MeshBasicMaterial({ color: '#7ff3ff', transparent: true, opacity: 0.22, depthWrite: false }));
@@ -632,7 +681,7 @@ export function buildRace(race) {
 }
 
 function addCar(c, race) {
-  const v = buildCar(c.color);
+  const v = buildCar(c.color, c.body);
   if (c.id !== race.myId) {
     v.label = labelSprite(c.name);
     v.label.position.y = 42;
@@ -647,6 +696,54 @@ export function removeCar(id) {
   if (!v) return;
   scene.remove(v.group);
   world.cars.delete(id);
+}
+
+// See-through ghost of your best time-trial run. It follows race.ghostPose ({ x, y, a, s, speed }).
+export function setGhost(color, body) {
+  if (!world) return;
+  if (world.ghost) scene.remove(world.ghost.group);
+  world.ghost = null;
+  if (!color) return;
+  world.ghost = buildCar(color, body, true);
+  world.ghost.group.visible = false;
+  scene.add(world.ghost.group);
+}
+
+// Spinning 3D car on its own small canvas (home and solo screens).
+export function carPreview(canvas) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  r.setSize(canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height, false);
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight('#ffffff', '#3a3550', 2.4));
+  const key = new THREE.DirectionalLight('#ffffff', 2.2);
+  key.position.set(60, 120, 90);
+  sc.add(key);
+  const cam = new THREE.PerspectiveCamera(28, (canvas.clientWidth || canvas.width) / (canvas.clientHeight || canvas.height), 1, 1000);
+  cam.position.set(0, 34, 78);
+  cam.lookAt(0, 11, 0);
+  let car = null;
+  const loop = (t) => {
+    requestAnimationFrame(loop);
+    if (!car || !canvas.offsetParent) return;
+    car.group.rotation.y = t / 1800;
+    r.render(sc, cam);
+  };
+  requestAnimationFrame(loop);
+  return {
+    set(color, body) {
+      if (car) { sc.remove(car.group); disposeTree(car.group); }
+      car = buildCar(color, body);
+      sc.add(car.group);
+    },
+  };
+}
+
+function disposeTree(root) {
+  root.traverse((o) => {
+    if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose();
+    if (o.material) o.material.dispose();
+  });
 }
 
 export function disposeRace() {
@@ -803,6 +900,16 @@ export function render(race, dt, now, keys) {
     if (c.offroad && speed > 120 && Math.random() < 0.6) {
       puff(c.x - cos * 20, h + 4, c.y - sin * 20, th.ice ? '#ffffff' : shadeHex(th.runoff, -0.15),
         (Math.random() - 0.5) * 50, (Math.random() - 0.5) * 50, 8, 0.7, 25);
+    }
+  }
+  if (world.ghost) {
+    const g = race.ghostPose, v = world.ghost;
+    v.group.visible = !!g;
+    if (g) {
+      v.group.position.set(g.x, tr.heightAt(g.s), g.y);
+      v.group.rotation.y = -g.a;
+      v.spin += g.speed * dt / 5;
+      for (const w of v.wheels) w.mesh.rotation.y = -v.spin;
     }
   }
   trimParticles();

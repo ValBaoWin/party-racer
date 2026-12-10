@@ -8,7 +8,12 @@ code or the invite link, pick a track, and race with a chase camera behind your 
   with a bridge), Frosty Lake (ice), Candy Canyon, Volcano Ridge (steep climbs, lava), Tropical Bay (island coast)
 - **2 modes**: 🏁 Straight Race (pure driving) or 🎉 Fun Mode (item boxes: rocket boost, bomb, oil slick, shield, zap)
 - **1–5 laps**, up to **8 racers** per party
-- **⏱ Solo time trial**: pick a track, see its top 5 times, enter your name and race 3 laps. Beat a top-5 time to get on the board.
+- **⏱ Solo time trial**: pick a track, see its top 5 times **this week** (resets Monday 00:00 UTC) and **all time**,
+  enter your name and race 3 laps. Make either top 5 to get on that board.
+- **👻 Ghost car**: race a see-through replay of your fastest run on each track, with a live "ahead/behind" timer.
+  Ghosts are saved on your device.
+- **🚗 5 car bodies**: Racer, Muscle, Buggy, Formula and Pickup, in any color. Looks only, so every car drives the same
+  and times stay fair. Friends see your car in parties.
 - Controls: arrows / WASD to drive, Space to use an item, C to switch camera (chase / far / top-down). Phones get on-screen buttons.
 
 ## No server needed

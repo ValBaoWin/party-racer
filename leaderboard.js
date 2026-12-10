@@ -1,26 +1,41 @@
-// Time-trial leaderboard: top 5 times per track.
+// Time-trial leaderboards: top 5 per track this week (from Monday 00:00 UTC) and of all time.
 // With SUPABASE_URL and SUPABASE_KEY set in config.js, times are shared online with everyone.
-// Without them, the board is saved on this device only.
+// Without them, the boards are saved on this device only.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 export const TOP_N = 5;
 export const isOnline = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
+// Start of this week, Monday 00:00 UTC (the same week the database uses).
+export function weekStart(now = new Date()) {
+  const daysSinceMonday = (now.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday));
+}
+
 const localKey = (track) => `pr_times_${track}`;
 const readLocal = (track) => {
   try { return JSON.parse(localStorage.getItem(localKey(track))) || []; } catch (e) { return []; }
 };
+const fastest = (list) => [...list].sort((a, b) => a.time - b.time).slice(0, TOP_N);
+const thisWeek = (list) => list.filter((e) => e.date && new Date(e.date) >= weekStart());
 
 const base = () => SUPABASE_URL.replace(/\/$/, '');
 
-// Reads go straight to the table (browsers may only read track, name, time).
-export async function topTimes(track) {
-  if (!isOnline) return readLocal(track);
-  const res = await fetch(`${base()}/rest/v1/times?track=eq.${encodeURIComponent(track)}&select=name,time&order=time.asc&limit=${TOP_N}`, {
+// period: 'week' or 'all' -> [{ name, time }] fastest first.
+// Reads go straight to the database (browsers may only read track, name, time).
+export async function topTimes(track, period = 'all') {
+  if (!isOnline) return fastest(period === 'week' ? thisWeek(readLocal(track)) : readLocal(track));
+  const table = period === 'week' ? 'times_week' : 'times';
+  const res = await fetch(`${base()}/rest/v1/${table}?track=eq.${encodeURIComponent(track)}&select=name,time&order=time.asc&limit=${TOP_N}`, {
     headers: { apikey: SUPABASE_KEY },
   });
   if (!res.ok) throw new Error(`Leaderboard error ${res.status}`);
   return res.json();
+}
+
+export async function topBoth(track) {
+  const [week, all] = await Promise.all([topTimes(track, 'week'), topTimes(track, 'all')]);
+  return { week, all };
 }
 
 export const qualifies = (list, time) => list.length < TOP_N || time < list[list.length - 1].time;
@@ -28,10 +43,12 @@ export const qualifies = (list, time) => list.length < TOP_N || time < list[list
 // Writes go through the submit-time Edge Function, which checks the time and name.
 // Throws an Error whose message can be shown to the player when the time is refused.
 export async function submitTime(track, name, time) {
-  const entry = { name: name.slice(0, 16), time: Math.round(time * 1000) / 1000 };
+  const entry = { name: name.slice(0, 16), time: Math.round(time * 1000) / 1000, date: new Date().toISOString() };
   if (!isOnline) {
-    const list = [...readLocal(track), entry].sort((a, b) => a.time - b.time).slice(0, TOP_N);
-    localStorage.setItem(localKey(track), JSON.stringify(list));
+    // keep whatever is still on either board
+    const all = [...readLocal(track), entry];
+    const keep = new Set([...fastest(all), ...fastest(thisWeek(all))]);
+    localStorage.setItem(localKey(track), JSON.stringify(all.filter((e) => keep.has(e))));
     return;
   }
   const res = await fetch(`${base()}/functions/v1/submit-time`, {
@@ -43,7 +60,7 @@ export async function submitTime(track, name, time) {
   if (!res.ok) throw Object.assign(new Error(body.error || `Leaderboard error ${res.status}`), { refused: res.status < 500 });
 }
 
-// Personal best on this device, whatever the board says.
+// Personal best on this device, whatever the boards say.
 export function personalBest(track) {
   const v = parseFloat(localStorage.getItem(`pr_best_${track}`));
   return Number.isFinite(v) ? v : null;

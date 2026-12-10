@@ -27,7 +27,32 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 const profile = {
   name: localStorage.getItem('pr_name') || '',
   color: localStorage.getItem('pr_color') || COLORS[Math.floor(Math.random() * 8)],
+  body: R.BODIES.some((b) => b.id === localStorage.getItem('pr_body')) ? localStorage.getItem('pr_body') : 'racer',
 };
+
+// Body buttons + spinning 3D preview; the home and solo screens each have one.
+const carPickers = [];
+function addCarPicker(container, canvas) {
+  R.BODIES.forEach((body) => {
+    const b = document.createElement('button');
+    b.className = 'body-btn';
+    b.dataset.body = body.id;
+    b.textContent = body.name;
+    b.onclick = () => {
+      profile.body = body.id;
+      localStorage.setItem('pr_body', body.id);
+      refreshCarPickers();
+    };
+    container.appendChild(b);
+  });
+  carPickers.push({ container, preview: R.carPreview(canvas) });
+}
+function refreshCarPickers() {
+  for (const { container, preview } of carPickers) {
+    [...container.children].forEach((b) => b.classList.toggle('sel', b.dataset.body === profile.body));
+    preview.set(profile.color, profile.body);
+  }
+}
 const app = { me: null, room: null, screen: 'home' };
 let race = null;
 
@@ -344,8 +369,9 @@ function initHome() {
   });
   function refreshColors() {
     [...colorsEl.children].forEach((b, i) => b.classList.toggle('sel', COLORS[i] === profile.color));
-    drawCarIcon($('#car-preview'), profile.color);
+    refreshCarPickers();
   }
+  addCarPicker($('#bodies'), $('#car-preview'));
   refreshColors();
 
   const invite = (new URLSearchParams(location.search).get('party') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -364,7 +390,7 @@ function initHome() {
     const problem = nameProblem(profile.name);
     if (problem) { nameInput.focus(); toast(problem); return null; }
     Sound.init();
-    return { name: cleanName(profile.name), color: profile.color };
+    return { name: cleanName(profile.name), color: profile.color, body: profile.body };
   };
   const join = (code) => {
     code = code.toUpperCase().trim();
@@ -466,7 +492,27 @@ function renderLobby() {
 // ------------------------------------------------------------------ solo time trial
 
 const SOLO_LAPS = 3;
-const solo = { map: null, list: [] };
+const GHOST_STEP = 0.05; // seconds between ghost samples
+const GHOST_COLOR = '#bfeaff';
+const PERIODS = { week: 'This week', all: 'All time' };
+const solo = {
+  map: null,
+  lists: { week: [], all: [] },
+  ranks: { week: -1, all: -1 },
+  period: PERIODS[localStorage.getItem('pr_board_period')] ? localStorage.getItem('pr_board_period') : 'week',
+};
+
+function loadGhost(track) {
+  try { return JSON.parse(localStorage.getItem(`pr_ghost_${track}`)); } catch (e) { return null; }
+}
+// Keeps the fastest run per track; returns true when this run became the ghost.
+function saveGhost(track, time, samples) {
+  const old = loadGhost(track);
+  if (old && old.time <= time) return false;
+  try { localStorage.setItem(`pr_ghost_${track}`, JSON.stringify({ time, body: profile.body, samples })); } catch (e) { return false; }
+  return true;
+}
+const ghostEnabled = () => localStorage.getItem('pr_ghost_on') !== '0';
 
 function initSolo() {
   const mapsEl = $('#solo-maps');
@@ -489,6 +535,17 @@ function initSolo() {
     localStorage.setItem('pr_name', profile.name);
     $('#name').value = profile.name;
   });
+  addCarPicker($('#solo-bodies'), $('#solo-car-preview'));
+  const ghostBox = $('#solo-ghost');
+  ghostBox.checked = ghostEnabled();
+  ghostBox.onchange = () => localStorage.setItem('pr_ghost_on', ghostBox.checked ? '1' : '0');
+  document.querySelectorAll('.tabs button').forEach((b) => {
+    b.onclick = () => {
+      solo.period = b.dataset.period;
+      localStorage.setItem('pr_board_period', solo.period);
+      renderBoards();
+    };
+  });
   $('#btn-solo').onclick = () => { Sound.init(); openSolo(); };
   $('#btn-solo-back').onclick = () => show('home');
   $('#btn-solo-go').onclick = startSoloRace;
@@ -497,30 +554,42 @@ function initSolo() {
 }
 
 function openSolo() {
+  if (app.room && app.room.code === 'SOLO') { app.room = null; app.me = null; }
   $('#solo-name').value = profile.name;
   show('solo');
+  refreshCarPickers();
   selectSoloTrack(solo.map || localStorage.getItem('pr_solo_map') || MAPS[0].id);
 }
 
 async function selectSoloTrack(id) {
   solo.map = id;
+  solo.ranks = { week: -1, all: -1 };
   localStorage.setItem('pr_solo_map', id);
   const map = MAPS.find((m) => m.id === id);
   document.querySelectorAll('#solo-maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === id));
   $('#lb-title').textContent = `Top ${Board.TOP_N} · ${map.name}`;
-  $('#lb-source').textContent = Board.isOnline ? 'Fastest 3-lap times from everyone' : 'Fastest 3-lap times on this device';
   const best = Board.personalBest(id);
   $('#lb-mine').textContent = best != null ? `Your best: ${fmtTime(best)}` : '';
-  const listEl = $('#lb-list');
-  listEl.innerHTML = '<li class="empty">Loading…</li>';
+  const ghost = loadGhost(id);
+  $('#ghost-info').textContent = ghost ? `(${fmtTime(ghost.time)})` : '(finish a run to make one)';
+  $('#lb-list').innerHTML = '<li class="empty">Loading…</li>';
   try {
-    solo.list = await Board.topTimes(id);
+    const lists = await Board.topBoth(id);
+    if (solo.map !== id) return;
+    solo.lists = lists;
+    renderBoards();
   } catch (e) {
-    solo.list = [];
-    if (solo.map === id) listEl.innerHTML = '<li class="empty">Couldn\'t load the leaderboard</li>';
-    return;
+    if (solo.map === id) $('#lb-list').innerHTML = '<li class="empty">Couldn\'t load the leaderboard</li>';
   }
-  if (solo.map === id) renderBoard(listEl, solo.list, -1);
+}
+
+// Draws the solo-screen board and, after a run, the results board for the chosen period.
+function renderBoards() {
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('sel', b.dataset.period === solo.period));
+  const where = Board.isOnline ? 'from everyone' : 'on this device';
+  $('#lb-source').textContent = solo.period === 'week' ? `Fastest 3-lap times this week ${where} · resets Monday (UTC)` : `Fastest 3-lap times ever ${where}`;
+  renderBoard($('#lb-list'), solo.lists[solo.period], solo.ranks[solo.period]);
+  if (race && race.solo) renderBoard($('#results-list'), solo.lists[solo.period], solo.ranks[solo.period]);
 }
 
 function renderBoard(listEl, list, highlight) {
@@ -548,47 +617,121 @@ function startSoloRace() {
   localStorage.setItem('pr_name', name);
   Sound.init();
   app.me = 'solo';
-  app.room = { code: 'SOLO', hostId: 'solo', state: 'racing', settings: {}, players: [{ id: 'solo', name, color: profile.color }] };
+  app.room = { code: 'SOLO', hostId: 'solo', state: 'racing', settings: {}, players: [{ id: 'solo', name, color: profile.color, body: profile.body }] };
   startRace({ map: solo.map, mode: 'race', laps: SOLO_LAPS, grid: ['solo'] }, 4000);
-  race.solo = true;
-  race.board = solo.list;
-  $('#hud-target').classList.toggle('hidden', !solo.list.length);
+  solo.ranks = { week: -1, all: -1 };
+  Object.assign(race, { solo: true, boards: solo.lists, recording: [], nextSample: 0, ghost: null, ghostPose: null });
+  const ghost = ghostEnabled() && loadGhost(solo.map);
+  if (ghost && ghost.samples && ghost.samples.length >= 8) {
+    race.ghost = ghost;
+    R.setGhost(GHOST_COLOR, ghost.body);
+  }
 }
 
-async function finishSolo(time) {
+// Every frame of a solo race: record this run and move the ghost.
+function updateSolo() {
+  const me = race.myCar;
+  if (!race.finished && race.clock >= 0) {
+    while (race.clock >= race.nextSample) {
+      race.recording.push(Math.round(me.x), Math.round(me.y), Math.round(me.a * 1000) / 1000, Math.round(me.tp));
+      race.nextSample += GHOST_STEP;
+    }
+  }
+  race.ghostPose = race.ghost ? ghostPose(race.ghost.samples, Math.max(0, race.clock)) : null;
+}
+
+// Ghost samples are [x, y, angle, progress] every GHOST_STEP seconds.
+function ghostPose(S, t) {
+  const f = t / GHOST_STEP, i = Math.floor(f);
+  if (i >= S.length / 4 - 1) return null; // the ghost has finished
+  const k = f - i, a = i * 4, b = a + 4, L = race.track.length;
+  const tp = S[a + 3] + (S[b + 3] - S[a + 3]) * k;
+  return {
+    x: S[a] + (S[b] - S[a]) * k,
+    y: S[a + 1] + (S[b + 1] - S[a + 1]) * k,
+    a: S[a + 2] + angleDiff(S[b + 2], S[a + 2]) * k,
+    s: ((tp % L) + L) % L,
+    speed: Math.hypot(S[b] - S[a], S[b + 1] - S[a + 1]) / GHOST_STEP,
+  };
+}
+
+// When did the ghost reach this much progress? (seconds, or null if it never got that far)
+function ghostTimeAt(S, tp) {
+  let lo = 0, hi = S.length / 4 - 1;
+  if (tp < S[3] || tp > S[hi * 4 + 3]) return null;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (S[mid * 4 + 3] < tp) lo = mid; else hi = mid;
+  }
+  const p0 = S[lo * 4 + 3], p1 = S[hi * 4 + 3];
+  return (lo + (p1 > p0 ? (tp - p0) / (p1 - p0) : 0)) * GHOST_STEP;
+}
+
+function updateSoloHud(me) {
+  const { week, all } = race.boards;
+  const parts = [];
+  if (all[0]) parts.push(`Record ${fmtTime(all[0].time)}`);
+  if (week.length >= Board.TOP_N) parts.push(`Week top ${Board.TOP_N}: ${fmtTime(week[Board.TOP_N - 1].time)}`);
+  else if (week[0]) parts.push(`Week best ${fmtTime(week[0].time)}`);
+  $('#hud-target').textContent = parts.join(' · ');
+  $('#hud-target').classList.toggle('hidden', !parts.length);
+
+  const ghostEl = $('#hud-ghost');
+  const ghostT = race.ghost && !race.finished && race.clock > 1 ? ghostTimeAt(race.ghost.samples, me.tp) : null;
+  ghostEl.classList.toggle('hidden', ghostT == null);
+  if (ghostT != null) {
+    const delta = race.clock - ghostT;
+    ghostEl.textContent = `Ghost ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}`;
+    ghostEl.classList.toggle('ahead', delta < 0);
+  }
+}
+
+async function finishSolo(time, recording) {
   const track = solo.map, name = profile.name;
   const newBest = Board.savePersonalBest(track, time);
-  let list = solo.list, rank = -1, error = null;
+  const newGhost = Boolean(recording && recording.length >= 8 && saveGhost(track, time, recording));
+  let lists = solo.lists, error = null;
+  const ranks = { week: -1, all: -1 };
   try {
-    list = await Board.topTimes(track);
-    if (Board.qualifies(list, time)) {
+    lists = await Board.topBoth(track);
+    if (Board.qualifies(lists.week, time) || Board.qualifies(lists.all, time)) {
       await Board.submitTime(track, name, time);
-      list = await Board.topTimes(track);
-      rank = list.findIndex((e) => e.name === name && Math.abs(e.time - time) < 0.002);
+      lists = await Board.topBoth(track);
+      for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => e.name === name && Math.abs(e.time - time) < 0.002);
     }
   } catch (e) {
     error = e.refused ? e.message : 'Couldn\'t reach the leaderboard, so this time wasn\'t saved online.';
   }
-  solo.list = list;
+  solo.lists = lists;
+  solo.ranks = ranks;
   if (!race || !race.solo) return;
   const map = MAPS.find((m) => m.id === track);
   $('#results-title').textContent = `Time Trial · ${map.name}`;
   const verdict = $('#solo-verdict');
   verdict.classList.remove('hidden');
-  if (error) { verdict.innerHTML = `<span class="big">${fmtTime(time)}</span>`; verdict.append(error); }
-  else if (rank >= 0) verdict.innerHTML = `<span class="big">${rank === 0 ? 'NEW RECORD!' : `#${rank + 1} on the board!`}</span>${fmtTime(time)}`;
-  else {
-    const cutoff = list[Board.TOP_N - 1];
-    verdict.innerHTML = `<span class="big">${fmtTime(time)}</span>${cutoff ? `Top ${Board.TOP_N} needs ${fmtTime(cutoff.time)} (${(time - cutoff.time).toFixed(2)}s faster)` : ''}`;
+  const big = (text) => `<span class="big">${text}</span>`;
+  if (error) { verdict.innerHTML = big(fmtTime(time)); verdict.append(error); }
+  else if (ranks.all === 0) verdict.innerHTML = big('NEW RECORD!') + fmtTime(time);
+  else if (ranks.week === 0) verdict.innerHTML = big('FASTEST THIS WEEK!') + fmtTime(time) + (ranks.all > 0 ? ` · #${ranks.all + 1} all time` : '');
+  else if (ranks.week > 0 || ranks.all > 0) {
+    const places = [ranks.week >= 0 && `#${ranks.week + 1} this week`, ranks.all >= 0 && `#${ranks.all + 1} all time`].filter(Boolean);
+    verdict.innerHTML = big(`${places.join(' · ')}!`) + fmtTime(time);
+  } else {
+    const cutoff = lists.week[Board.TOP_N - 1];
+    verdict.innerHTML = big(fmtTime(time)) + (cutoff ? `This week's top ${Board.TOP_N} needs ${fmtTime(cutoff.time)} (${(time - cutoff.time).toFixed(2)}s faster)` : '');
   }
-  if (newBest && rank < 0 && !error) verdict.insertAdjacentHTML('beforeend', '<br>New personal best!');
-  renderBoard($('#results-list'), list, rank);
+  const notes = [newBest && 'New personal best!', newGhost && 'Saved as your ghost 👻'].filter(Boolean);
+  if (notes.length && !error) verdict.insertAdjacentHTML('beforeend', `<br>${notes.join(' · ')}`);
+  if (ranks.week < 0 && ranks.all >= 0) solo.period = 'all';
+  if (ranks.week >= 0 && ranks.all < 0) solo.period = 'week';
+  $('#res-tabs').classList.remove('hidden');
+  renderBoards();
   $('#results-host').classList.add('hidden');
   $('#results-wait').classList.add('hidden');
   $('#solo-actions').classList.remove('hidden');
   $('#results').classList.remove('hidden');
   $('#touch').classList.add('hidden');
-  if (rank >= 0) { Sound.tone(784, 0.15); setTimeout(() => Sound.tone(988, 0.15), 160); setTimeout(() => Sound.tone(1318, 0.5), 320); }
+  if (ranks.week >= 0 || ranks.all >= 0) { Sound.tone(784, 0.15); setTimeout(() => Sound.tone(988, 0.15), 160); setTimeout(() => Sound.tone(1318, 0.5), 320); }
 }
 
 // ------------------------------------------------------------------ input
@@ -649,7 +792,7 @@ function startRace(info, delay) {
     const s = track.length - 90 - Math.floor(k / 2) * 95;
     const pos = track.pointAt(s, k % 2 ? 0.42 : -0.42);
     race.cars.set(id, {
-      id, name: p.name, color: p.color, x: pos.x, y: pos.y, a: pos.angle, vx: 0, vy: 0, vr: 0,
+      id, name: p.name, color: p.color, body: p.body, x: pos.x, y: pos.y, a: pos.angle, vx: 0, vy: 0, vr: 0,
       s, tp: s - track.length, hint: null, boost: 0, shield: 0, spin: 0, offroad: false, target: null, zapFx: 0,
     });
   });
@@ -659,6 +802,8 @@ function startRace(info, delay) {
   show('game');
   $('#results').classList.add('hidden');
   $('#hud-target').classList.add('hidden');
+  $('#hud-ghost').classList.add('hidden');
+  $('#res-tabs').classList.add('hidden');
   $('#spectate').classList.toggle('hidden', !race.spectator);
   $('#hud-item').classList.toggle('hidden', race.mode !== 'fun' || race.spectator);
   $('#ends-in').classList.add('hidden');
@@ -841,6 +986,7 @@ function updateRace(dt, now) {
     Sound.engineSet(Math.hypot(me.vx, me.vy), me.boost > 0);
   }
 
+  if (race.solo && me) updateSolo();
   for (const c of race.cars.values()) if (c !== me) updateRemote(c, dt, now);
   updateBombs(now);
   updateEffects(dt);
@@ -859,7 +1005,11 @@ function checkLaps(me) {
     race.item = null;
     Net.send({ t: 'finish', time: race.clock });
     banner('FINISH!', 2000);
-    if (race.solo) { const t = race.clock; setTimeout(() => finishSolo(t), 1300); }
+    if (race.solo) {
+      const t = race.clock, rec = race.recording;
+      rec.push(Math.round(me.x), Math.round(me.y), Math.round(me.a * 1000) / 1000, Math.round(me.tp));
+      setTimeout(() => finishSolo(t, rec), 1300);
+    }
     Sound.tone(523, 0.15); setTimeout(() => Sound.tone(659, 0.15), 150); setTimeout(() => Sound.tone(784, 0.4), 300);
     return;
   }
@@ -996,11 +1146,8 @@ function updateHud() {
     const lap = Math.max(1, Math.min(race.laps, Math.floor(me.tp / race.track.length) + 1));
     $('#hud-lap').textContent = `${lap}/${race.laps}`;
     $('#hud-time').textContent = fmtTime(race.finished ? race.finishTime : Math.max(0, race.clock));
-    $('#hud-speed').textContent = Math.round(Math.hypot(me.vx, me.vy) * 0.45);
-    if (race.solo && race.board.length) {
-      const b = race.board;
-      $('#hud-target').textContent = `Record ${fmtTime(b[0].time)}` + (b.length >= Board.TOP_N ? ` · 5th ${fmtTime(b[Board.TOP_N - 1].time)}` : '');
-    }
+    $('#hud-speed').textContent = $('#hud-speed-inline').textContent = Math.round(Math.hypot(me.vx, me.vy) * 0.45);
+    if (race.solo) updateSoloHud(me);
   } else {
     $('#hud-pos').textContent = '👀';
     $('#hud-lap').textContent = `-/${race.laps}`;
@@ -1077,6 +1224,7 @@ function showResults(order) {
   $('#results-title').textContent = 'Results';
   $('#solo-verdict').classList.add('hidden');
   $('#solo-actions').classList.add('hidden');
+  $('#res-tabs').classList.add('hidden');
   const list = $('#results-list');
   list.innerHTML = '';
   order.forEach((p, i) => {
@@ -1237,4 +1385,4 @@ muteBtn.onclick = () => {
 requestAnimationFrame(frame);
 
 // handy for debugging from the console
-window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, stepCar, updateProgress, angleDiff, STEP, R };
+window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, ghostPose, ghostTimeAt, stepCar, updateProgress, angleDiff, STEP, R };

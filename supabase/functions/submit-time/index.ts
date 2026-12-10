@@ -73,14 +73,24 @@ Deno.serve(async (req) => {
   if (problem) return reply({ error: problem }, 422);
   const name = cleanName(body.name);
 
-  const topRes = await db(`times?track=eq.${track}&select=time&order=time.asc&limit=${TOP_N}`);
-  if (!topRes.ok) {
-    console.error('reading top times failed', topRes.status, await topRes.text());
-    return reply({ error: 'Leaderboard unavailable' }, 502);
+  // Save the time if it makes this week's top 5 or the all-time top 5.
+  const weekStart = new Date(Date.now());
+  weekStart.setUTCHours(0, 0, 0, 0);
+  weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7)); // Monday 00:00 UTC
+  const boards = [`times?track=eq.${track}`, `times?track=eq.${track}&created_at=gte.${weekStart.toISOString()}`];
+  for (const board of boards) {
+    const res = await db(`${board}&select=time&order=time.asc&limit=${TOP_N}`);
+    if (!res.ok) {
+      console.error('reading top times failed', res.status, await res.text());
+      return reply({ error: 'Leaderboard unavailable' }, 502);
+    }
+    const top: { time: number }[] = await res.json();
+    if (top.length < TOP_N || time < top[TOP_N - 1].time) return save(track, name, time);
   }
-  const top: { time: number }[] = await topRes.json();
-  if (top.length >= TOP_N && time >= top[TOP_N - 1].time) return reply({ saved: false });
+  return reply({ saved: false });
+});
 
+async function save(track: string, name: string, time: number) {
   const insert = await db('times', {
     method: 'POST',
     headers: { Prefer: 'return=minimal' },
@@ -91,4 +101,4 @@ Deno.serve(async (req) => {
     return reply({ error: 'Could not save the time' }, 502);
   }
   return reply({ saved: true });
-});
+}
