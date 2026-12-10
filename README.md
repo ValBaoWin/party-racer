@@ -31,9 +31,24 @@ Out of the box, time-trial records are saved on each player's own device. To sha
 
 1. Make a free project at [supabase.com](https://supabase.com).
 2. In the project, open **SQL Editor → New query**, paste everything from `supabase-setup.sql`, and click **Run**.
-3. In **Project Settings → API**, copy the **Project URL** and the **anon / publishable** key into `config.js`.
+3. Deploy the Edge Function in `supabase/functions/submit-time` (it imports `names.js` from the repo root):
+   ```bash
+   supabase functions deploy submit-time --no-verify-jwt
+   ```
+4. In **Project Settings → API Keys**, copy the **Project URL** and the **publishable** key into `config.js`.
 
-The anon key is meant to be public. The table only allows reading and adding times; nobody can edit or delete them.
+How it is protected:
+
+- Row Level Security is on. Browsers can read only `track`, `name` and `time`. They cannot insert, update or delete.
+- Every time goes through the `submit-time` Edge Function. It rejects unknown tracks, times faster than
+  each track allows, bad names, and more than 6 submissions a minute from one address, then saves
+  with the service role key, which never leaves Supabase.
+- Names are checked by `names.js` (in the game, the party host and the Edge Function). It catches bad words
+  disguised with numbers or symbols (sh1t, a$$), swapped letters (fcuk), stretched or spaced letters
+  (fuuuck, f u c k), sound-alikes (phuk) and missing vowels (btch), without blocking normal words like
+  Class, Cocktail or Scunthorpe. Add words to the lists at the top of `names.js` (and redeploy the function).
+
+The publishable key is meant to be public.
 
 ## Run it on your computer
 
@@ -51,6 +66,7 @@ Then open http://localhost:3000.
 - `game.js`: lobby, driving physics, items, peer-to-peer networking, HUD
 - `party.js`: party rules (lobby, race start, items, results), run in the host's browser
 - `render3d.js`: the 3D world (track, scenery, cars, chase camera, effects)
-- `leaderboard.js`, `config.js`, `supabase-setup.sql`: time-trial top 5 (on-device, or online with Supabase)
+- `leaderboard.js`, `config.js`, `supabase-setup.sql`, `supabase/functions/submit-time`: time-trial top 5 (on-device, or online with Supabase)
+- `names.js`: player-name filter
 - `maps.js`: track layouts. Add a track by adding an entry here
 - `track.js`: turns track points into a smooth road with hills and handles lap progress

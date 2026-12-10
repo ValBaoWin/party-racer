@@ -1,5 +1,7 @@
 // The party "server", run inside the host's browser. Every player (the host included) talks to it
 // with plain message objects; it keeps the lobby, starts races, hands out items and decides results.
+import { cleanName, isOffensive } from './names.js';
+
 const MAX_PLAYERS = 8;
 const MODES = ['race', 'fun'];
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -73,7 +75,9 @@ export class PartyRoom {
   broadcastRoom() { this.broadcast({ t: 'room', room: this.snapshot() }); }
 
   setProfile(p, m) {
-    p.name = String(m.name || '').trim().slice(0, 16) || 'Racer';
+    // the host re-checks names, so a modified client still can't show a bad name to the party
+    const name = cleanName(m.name).slice(0, 16);
+    p.name = name && !isOffensive(name) ? name : 'Racer';
     if (COLOR_RE.test(String(m.color || ''))) p.color = m.color;
   }
 

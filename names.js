@@ -1,0 +1,110 @@
+// Player-name filter, shared by the game and the submit-time Edge Function.
+// Catches bad words even when they are disguised with:
+//   look-alike numbers/symbols (sh1t, a$$, b!tch), swapped letters (fcuk, pron),
+//   stretched letters (fuuuck), spaced or dotted letters (f u c k, f.u.c.k),
+//   sound-alikes (phuk, kunt, fvck), missing vowels (btch), accents and Cyrillic look-alikes.
+
+export const MAX_NAME = 16;
+
+// Blocked anywhere inside a name.
+const ANYWHERE = [
+  'fuck', 'shit', 'bitch', 'cunt', 'pussy', 'whore', 'slut', 'bastard', 'asshole', 'asshat',
+  'nigger', 'nigga', 'faggot', 'retard', 'penis', 'vagina', 'porn', 'nazi', 'hitler', 'twat',
+  'jizz', 'dildo', 'molest', 'pedophile', 'kike', 'chink', 'dickhead', 'cocksucker', 'wetback', 'biatch',
+];
+// Blocked only as a whole word (with endings like -s, -y, -head), because they hide
+// inside normal words: class, title, cocktail, analysis, grape, spice, raccoon.
+const WHOLE = [
+  'ass', 'dick', 'cock', 'cum', 'tit', 'tits', 'fag', 'anal', 'sex', 'rape', 'rapist',
+  'spic', 'coon', 'pedo', 'boob', 'wank', 'tranny', 'dyke', 'kys',
+];
+const ENDINGS = ['', 's', 'es', 'y', 'er', 'ers', 'ing', 'head', 'face', 'hole', 'wad', 'bag', 'sucker', 'lick', 'licker', 'boy', 'man'];
+// Real words that contain a blocked spelling once disguises are undone.
+const ALLOWED = ['scunthorpe', 'penistone', 'shiitake', 'shitake', 'matsushita', 'knut', 'result', 'insult', 'consult', 'sultan', 'sultry'];
+
+const LEET = { 0: 'o', 3: 'e', 4: 'a', '@': 'a', 5: 's', $: 's', 7: 't', '+': 't', 8: 'b', 9: 'g', 6: 'g', '!': 'i' };
+const LOOKALIKE = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', х: 'x', у: 'y', і: 'i', ј: 'j', к: 'k', м: 'm', т: 't', в: 'b', н: 'h' };
+
+const soundAlike = (s) => s.replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/x/g, 'ks').replace(/v/g, 'u');
+// Strict form squeezes every repeat (fuuuck -> fuk); loose form keeps doubles (asss -> ass, but niger stays niger).
+const strict = (s) => s.replace(/(.)\1+/g, '$1');
+const loose = (s) => s.replace(/(.)\1{2,}/g, '$1$1');
+
+// Letter swaps after the first letter: fuk -> fku (catches fcuk), porn -> pron.
+function swaps(word) {
+  const out = [];
+  for (let i = 1; i < word.length - 1; i++) out.push(word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2));
+  return out;
+}
+
+// Each blocked word is compared in the form that keeps its double letters only if it has any.
+function buildSets(words, endings) {
+  const sets = { strict: new Set(), loose: new Set() };
+  for (const word of words) {
+    const sounded = soundAlike(word);
+    const usesLoose = /(.)\1/.test(sounded);
+    const squeeze = usesLoose ? loose : strict;
+    const base = squeeze(sounded);
+    const spellings = [base, ...swaps(base)];
+    const noVowels = base.replace(/[aeiou]/g, '');
+    if (noVowels.length >= 4) spellings.push(noVowels);
+    for (const spelling of spellings) {
+      for (const ending of endings) sets[usesLoose ? 'loose' : 'strict'].add(squeeze(spelling + soundAlike(ending)));
+    }
+  }
+  return sets;
+}
+const ANYWHERE_SETS = buildSets(ANYWHERE, ['']);
+const WHOLE_SETS = buildSets(WHOLE, ENDINGS);
+
+// Every reading of the name: 1 and | may be i or l, y may stand for i, * hides a vowel (c*nt).
+function readings(name) {
+  const folded = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/./gu, (c) => LOOKALIKE[c] || c);
+  const out = [];
+  for (const one of ['i', 'l']) {
+    for (const vowel of folded.includes('*') ? 'aeiou' : '*') {
+      const plain = folded.replace(/[1|]/g, one).replace(/\*/g, vowel).replace(/./g, (c) => LEET[c] || c);
+      out.push(plain, plain.replace(/y/g, 'i'));
+    }
+  }
+  return out;
+}
+
+function containsBlocked(word) {
+  let w = word;
+  for (const ok of ALLOWED) w = w.split(ok).join(' ');
+  for (const [form, squeeze] of [['strict', strict], ['loose', loose]]) {
+    const parts = w.split(' ').map((p) => squeeze(soundAlike(p)));
+    for (const part of parts) for (const bad of ANYWHERE_SETS[form]) if (part.includes(bad)) return true;
+  }
+  return false;
+}
+
+function isBlockedWhole(word) {
+  return WHOLE_SETS.strict.has(strict(soundAlike(word))) || WHOLE_SETS.loose.has(loose(soundAlike(word)));
+}
+
+export function isOffensive(name) {
+  for (const reading of readings(name)) {
+    const words = reading.split(/[^a-z]+/).filter(Boolean);
+    const candidates = [...words];
+    // f u c k / f.u.c.k / fu ck: names split into short pieces are also checked joined together
+    if (words.length > 1 && words.some((w) => w.length <= 2)) candidates.push(words.join(''));
+    if (candidates.some(containsBlocked) || candidates.some(isBlockedWhole)) return true;
+  }
+  return false;
+}
+
+// Trim, drop invisible characters, collapse spaces.
+export function cleanName(name) {
+  return String(name ?? '').replace(/[\p{C}]/gu, '').replace(/\s+/g, ' ').trim();
+}
+
+// -> null when the name is fine, otherwise a message for the player
+export function nameProblem(name) {
+  const clean = cleanName(name);
+  if (!clean) return 'Type a name first';
+  if (clean.length > MAX_NAME) return `Names can be up to ${MAX_NAME} characters`;
+  if (isOffensive(clean)) return 'That name isn\'t allowed. Pick a different one';
+  return null;
+}

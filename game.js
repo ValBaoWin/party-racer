@@ -1,6 +1,7 @@
 import * as R from './render3d.js';
 import { PartyRoom } from './party.js';
 import * as Board from './leaderboard.js';
+import { nameProblem, cleanName } from './names.js';
 
 const $ =(sel) => document.querySelector(sel);
 const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#2fe08b', '#18dcff', '#4b7bec', '#a55eea', '#ff6bcb', '#f5f6fa', '#3d3d4e'];
@@ -360,15 +361,18 @@ function initHome() {
       nameInput.value = profile.name;
       localStorage.setItem('pr_name', profile.name);
     }
+    const problem = nameProblem(profile.name);
+    if (problem) { nameInput.focus(); toast(problem); return null; }
     Sound.init();
-    return { name: profile.name, color: profile.color };
+    return { name: cleanName(profile.name), color: profile.color };
   };
   const join = (code) => {
     code = code.toUpperCase().trim();
     if (code.length !== 4) return toast('Party codes are 4 letters');
-    Net.join(code, myProfile());
+    const me = myProfile();
+    if (me) Net.join(code, me);
   };
-  $('#btn-create').onclick = () => Net.host(myProfile());
+  $('#btn-create').onclick = () => { const me = myProfile(); if (me) Net.host(me); };
   $('#btn-join').onclick = () => join($('#code').value);
   $('#btn-join-invite').onclick = () => join(invite);
   $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') join($('#code').value); });
@@ -532,11 +536,13 @@ function renderBoard(listEl, list, highlight) {
 }
 
 function startSoloRace() {
-  let name = $('#solo-name').value.trim();
-  if (!name) {
+  let name = cleanName($('#solo-name').value);
+  if (!name && app.screen !== 'solo') name = profile.name || FUN_NAMES[0];
+  const problem = nameProblem(name);
+  if (problem) {
+    if (app.screen !== 'solo') openSolo();
     $('#solo-name').focus();
-    if (app.screen === 'solo') return toast('Type your name first');
-    name = profile.name || FUN_NAMES[0];
+    return toast(problem);
   }
   profile.name = name;
   localStorage.setItem('pr_name', name);
@@ -552,7 +558,7 @@ function startSoloRace() {
 async function finishSolo(time) {
   const track = solo.map, name = profile.name;
   const newBest = Board.savePersonalBest(track, time);
-  let list = solo.list, rank = -1, error = false;
+  let list = solo.list, rank = -1, error = null;
   try {
     list = await Board.topTimes(track);
     if (Board.qualifies(list, time)) {
@@ -561,7 +567,7 @@ async function finishSolo(time) {
       rank = list.findIndex((e) => e.name === name && Math.abs(e.time - time) < 0.002);
     }
   } catch (e) {
-    error = true;
+    error = e.refused ? e.message : 'Couldn\'t reach the leaderboard, so this time wasn\'t saved online.';
   }
   solo.list = list;
   if (!race || !race.solo) return;
@@ -569,7 +575,7 @@ async function finishSolo(time) {
   $('#results-title').textContent = `Time Trial · ${map.name}`;
   const verdict = $('#solo-verdict');
   verdict.classList.remove('hidden');
-  if (error) verdict.innerHTML = `<span class="big">${fmtTime(time)}</span>Couldn't reach the leaderboard, so this time wasn't saved online.`;
+  if (error) { verdict.innerHTML = `<span class="big">${fmtTime(time)}</span>`; verdict.append(error); }
   else if (rank >= 0) verdict.innerHTML = `<span class="big">${rank === 0 ? 'NEW RECORD!' : `#${rank + 1} on the board!`}</span>${fmtTime(time)}`;
   else {
     const cutoff = list[Board.TOP_N - 1];

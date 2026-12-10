@@ -1,0 +1,94 @@
+// submit-time: the only way a time-trial result gets onto the leaderboard.
+// The browser sends { track, name, time }. This function checks them, then writes with the
+// project's secret (service role) key, which never leaves Supabase. Clients cannot write to the table.
+//
+// Deploy:  supabase functions deploy submit-time --no-verify-jwt
+// (--no-verify-jwt because the game calls it with the public publishable key, not a user login)
+
+import { cleanName, nameProblem } from '../../../names.js';
+
+const LAPS = 3;
+const TOP_N = 5;
+// Fastest believable 3-lap time per track, in seconds: 75% of driving the center line at top speed.
+const FASTEST = { meadow: 33, forest: 45, neon: 53, desert: 48, frost: 53, candy: 59, volcano: 62, bay: 46 };
+const SLOWEST = 3600;
+const PER_MINUTE = 6; // submissions per IP per minute (best effort, per function instance)
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+const recent = new Map<string, number[]>();
+function tooMany(ip: string) {
+  const now = Date.now();
+  const hits = (recent.get(ip) || []).filter((t) => now - t < 60_000);
+  hits.push(now);
+  recent.set(ip, hits);
+  return hits.length > PER_MINUTE;
+}
+
+const secretKey = (() => {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}');
+    if (keys.default) return keys.default;
+  } catch (_) { /* fall back to the legacy key */ }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+})();
+
+const db = (path: string, init: RequestInit = {}) =>
+  fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: secretKey!,
+      // older service_role keys are JWTs and must also go in Authorization; new sb_secret_ keys must not
+      ...(secretKey?.startsWith('ey') ? { Authorization: `Bearer ${secretKey}` } : {}),
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+  });
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return reply({ error: 'Use POST' }, 405);
+
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  if (tooMany(ip)) return reply({ error: 'Too many times sent. Wait a minute and try again' }, 429);
+
+  let body: { track?: unknown; name?: unknown; time?: unknown };
+  try { body = await req.json(); } catch (_) { return reply({ error: 'Bad request' }, 400); }
+
+  const track = typeof body.track === 'string' && Object.hasOwn(FASTEST, body.track) ? body.track as keyof typeof FASTEST : null;
+  if (!track) return reply({ error: 'Unknown track' }, 400);
+
+  const time = body.time;
+  if (typeof time !== 'number' || !Number.isFinite(time) || time < FASTEST[track] || time > SLOWEST) {
+    return reply({ error: `That isn't a possible ${LAPS}-lap time for this track` }, 422);
+  }
+
+  const problem = nameProblem(body.name);
+  if (problem) return reply({ error: problem }, 422);
+  const name = cleanName(body.name);
+
+  const topRes = await db(`times?track=eq.${track}&select=time&order=time.asc&limit=${TOP_N}`);
+  if (!topRes.ok) {
+    console.error('reading top times failed', topRes.status, await topRes.text());
+    return reply({ error: 'Leaderboard unavailable' }, 502);
+  }
+  const top: { time: number }[] = await topRes.json();
+  if (top.length >= TOP_N && time >= top[TOP_N - 1].time) return reply({ saved: false });
+
+  const insert = await db('times', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000 }),
+  });
+  if (!insert.ok) {
+    console.error('saving time failed', insert.status, await insert.text());
+    return reply({ error: 'Could not save the time' }, 502);
+  }
+  return reply({ saved: true });
+});
