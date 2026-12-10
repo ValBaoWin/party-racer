@@ -806,17 +806,20 @@ function initTouch() {
   zone.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') joyStart('mouse', e.clientX, e.clientY); });
   addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && joy.id === 'mouse') joyMove(e.clientX, e.clientY); });
   addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && joy.id === 'mouse') joyEnd(); });
-  // no scrolling, zooming or long-press menus from the buttons either
-  $('#touch').addEventListener('touchstart', (e) => { if (e.target.closest('button')) e.preventDefault(); }, opts);
+  // Buttons also use touch events on phones (preventDefault stops scrolling, zooming and long-press menus);
+  // pointer events cover the mouse when testing on a computer.
   document.querySelectorAll('#touch button').forEach((b) => {
     const k = b.dataset.k;
-    const press = (on) => (e) => {
-      e.preventDefault();
+    const set = (on) => {
+      if (b.classList.contains('on') === on) return;
       b.classList.toggle('on', on);
       if (k === 'item') { if (on) useItem(); } else keys[k] = on;
     };
-    b.addEventListener('pointerdown', press(true));
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, press(false)));
+    b.addEventListener('touchstart', (e) => { e.preventDefault(); set(true); }, opts);
+    b.addEventListener('touchend', (e) => { e.preventDefault(); set(false); }, opts);
+    b.addEventListener('touchcancel', () => set(false));
+    b.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') set(true); });
+    ['pointerup', 'pointerleave'].forEach((ev) => b.addEventListener(ev, (e) => { if (e.pointerType === 'mouse') set(false); }));
   });
 }
 
