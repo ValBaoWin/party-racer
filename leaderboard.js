@@ -14,7 +14,7 @@ const readLocal = (track) => {
 function api(path, options = {}) {
   return fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${path}`, {
     ...options,
-    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', ...options.headers },
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', ...options.headers },
   }).then((res) => {
     if (!res.ok) throw new Error(`Leaderboard error ${res.status}`);
     return res.status === 204 || res.status === 201 ? null : res.json();

@@ -15,3 +15,6 @@ alter table public.times enable row level security;
 
 create policy "anyone can read times" on public.times for select using (true);
 create policy "anyone can add a time" on public.times for insert with check (true);
+
+-- let the game's public key read and add (needed when "Grant API access to new tables" is off)
+grant select, insert on public.times to anon, authenticated;
