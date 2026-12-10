@@ -230,3 +230,4 @@ input:focus { border-color: var(--accent); }
   .hud-speed { right: auto; left: 16px; top: 128px; bottom: auto; font-size: 26px; }
   .hud-speed small { display: inline; margin-left: 4px; font-size: 11px; }
 }
+.host-tip { text-align: center; margin-top: 10px; }

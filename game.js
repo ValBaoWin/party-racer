@@ -1,4 +1,5 @@
 import * as R from './render3d.js';
+import { PartyRoom } from './party.js';
 
 const $ =(sel) => document.querySelector(sel);
 const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#2fe08b', '#18dcff', '#4b7bec', '#a55eea', '#ff6bcb', '#f5f6fa', '#3d3d4e'];
@@ -146,38 +147,98 @@ const Sound = {
 
 // ------------------------------------------------------------------ network
 
+// Peer-to-peer: the host's browser runs the party (party.js) and friends connect straight to it.
+// A free public PeerJS service only helps browsers find each other; game traffic goes player to host.
+const PEER_PREFIX = 'partyracer-v2-';
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const deliver = (m) => { const handler = handlers[m.t]; if (handler) handler(m); };
+
 const Net = {
-  ws: null,
-  open: false,
-  queue: [],
-  connect() {
-    if (this.ws) return;
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    this.ws = new WebSocket(`${proto}//${location.host}/ws`);
-    this.ws.onopen = () => {
-      this.open = true;
-      this.queue.forEach((m) => this.ws.send(m));
-      this.queue = [];
-    };
-    this.ws.onmessage = (e) => {
-      let m;
-      try { m = JSON.parse(e.data); } catch (err) { return; }
-      const handler = handlers[m.t];
-      if (handler) handler(m);
-    };
-    this.ws.onclose = () => {
-      this.open = false;
-      this.ws = null;
-      if (app.room) $('#disconnected').classList.remove('hidden');
-      else toast("Couldn't reach the server");
-    };
-  },
+  peer: null,
+  conn: null,      // guest: connection to the host
+  room: null,      // host: the party itself
+  local: null,     // host: our own player inside the party
+  lastHeard: 0,
+  busy: false,
+
   send(obj) {
-    const msg = JSON.stringify(obj);
-    if (this.open) this.ws.send(msg);
-    else { this.queue.push(msg); this.connect(); }
+    if (this.room) queueMicrotask(() => this.room.handle(this.local, obj));
+    else if (this.conn && this.conn.open) this.conn.send(obj);
+  },
+
+  host(profile) {
+    if (this.busy || this.peer) return;
+    this.busy = true;
+    const code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+    const peer = new Peer(PEER_PREFIX + code, { debug: 0 });
+    peer.on('open', () => {
+      this.busy = false;
+      this.peer = peer;
+      this.room = new PartyRoom(code);
+      this.local = this.room.addPlayer((m) => queueMicrotask(() => deliver(m)));
+      this.room.join(this.local, profile);
+      setInterval(() => { this.room.broadcast({ t: 'ping' }); this.room.dropSilent(12000); }, 2000);
+    });
+    peer.on('connection', (conn) => this.acceptGuest(conn));
+    peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); }); // keeps friends connected
+    peer.on('error', (err) => {
+      if (err.type === 'unavailable-id' && !this.room) { peer.destroy(); this.busy = false; this.host(profile); return; }
+      if (!this.room) { this.busy = false; peer.destroy(); toast(networkError(err)); }
+    });
+  },
+
+  acceptGuest(conn) {
+    let player = null;
+    conn.on('data', (m) => {
+      if (player) { this.room.handle(player, m); return; }
+      if (!m || m.t !== 'join') return;
+      if (this.room.isFull) { conn.send({ t: 'error', msg: 'That party is full (8 racers max)' }); setTimeout(() => conn.close(), 500); return; }
+      player = this.room.addPlayer((msg) => { if (conn.open) conn.send(msg); });
+      this.room.join(player, m);
+    });
+    conn.on('close', () => { if (player) this.room.removePlayer(player.id); });
+  },
+
+  join(code, profile) {
+    if (this.busy || this.peer) return;
+    this.busy = true;
+    const peer = new Peer({ debug: 0 });
+    const fail = (msg) => { toast(msg); peer.destroy(); this.busy = false; };
+    peer.on('open', () => {
+      const conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
+      const timer = setTimeout(() => { if (!conn.open) fail("Couldn't connect to that party. Check the code and try again."); }, 15000);
+      conn.on('open', () => {
+        clearTimeout(timer);
+        this.peer = peer;
+        this.conn = conn;
+        this.busy = false;
+        this.lastHeard = Date.now();
+        conn.send({ t: 'join', code, ...profile });
+        setInterval(() => {
+          this.send({ t: 'ping' });
+          if (app.room && Date.now() - this.lastHeard > 12000) hostLost();
+        }, 2000);
+      });
+      conn.on('data', (m) => { this.lastHeard = Date.now(); deliver(m); });
+      conn.on('close', hostLost);
+    });
+    peer.on('error', (err) => {
+      if (err.type === 'peer-unavailable') fail(`No party found with code ${code}`);
+      else if (!this.conn) fail(networkError(err));
+    });
   },
 };
+
+function networkError(err) {
+  if (err.type === 'browser-incompatible') return "This browser can't do online play";
+  if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') return "Can't reach the internet right now";
+  return `Connection problem (${err.type})`;
+}
+
+function hostLost() {
+  if (!app.room || !$('#disconnected').classList.contains('hidden')) return;
+  $('#disconnected').classList.remove('hidden');
+}
 
 // ------------------------------------------------------------------ car + track drawing (shared)
 
@@ -304,9 +365,9 @@ function initHome() {
   const join = (code) => {
     code = code.toUpperCase().trim();
     if (code.length !== 4) return toast('Party codes are 4 letters');
-    Net.send({ t: 'join', code, ...myProfile() });
+    Net.join(code, myProfile());
   };
-  $('#btn-create').onclick = () => Net.send({ t: 'create', ...myProfile() });
+  $('#btn-create').onclick = () => Net.host(myProfile());
   $('#btn-join').onclick = () => join($('#code').value);
   $('#btn-join-invite').onclick = () => join(invite);
   $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') join($('#code').value); });
@@ -391,6 +452,7 @@ function renderLobby() {
   $('.settings').classList.toggle('locked', !isHost);
   $('#host-note').textContent = isHost ? '(you pick)' : '(host picks)';
   $('#btn-start').classList.toggle('hidden', !isHost);
+  $('#host-tip').classList.toggle('hidden', !isHost);
   $('#btn-start').textContent = room.players.length === 1 ? 'Start solo practice' : 'Start race';
   $('#wait-host').classList.toggle('hidden', isHost);
   $('#wait-host').textContent = room.state === 'racing' ? 'A race is in progress…' : 'Waiting for the host to start…';
@@ -1028,7 +1090,6 @@ muteBtn.onclick = () => {
   localStorage.setItem('pr_muted', Sound.muted ? '1' : '0');
   muteBtn.textContent = Sound.muted ? '🔇' : '🔊';
 };
-Net.connect();
 requestAnimationFrame(frame);
 
 // handy for debugging from the console

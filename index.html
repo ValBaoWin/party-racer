@@ -88,6 +88,7 @@
             </div>
           </div>
           <button id="btn-start" class="btn big go">Start race</button>
+          <div id="host-tip" class="host-tip muted small-text">You're hosting. Keep this page open or the party ends.</div>
           <div id="wait-host" class="wait muted">Waiting for the host to start…</div>
         </div>
       </div>
@@ -144,9 +145,10 @@
 
   <div id="toast" class="toast"></div>
   <div id="disconnected" class="overlay hidden">
-    <div class="card"><h2>Disconnected</h2><p>Lost connection to the server.</p><button class="btn" onclick="location.reload()">Reload</button></div>
+    <div class="card"><h2>Party ended</h2><p>Lost connection to the host. If the host closed the game, ask them to make a new party.</p><button class="btn" onclick="location.href=location.pathname">Back to start</button></div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="maps.js"></script>
   <script src="track.js"></script>
   <script type="module" src="game.js"></script>
