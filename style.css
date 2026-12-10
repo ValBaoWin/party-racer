@@ -173,15 +173,7 @@ input:focus { border-color: var(--accent); }
 
 .touch { position: absolute; inset: 0; pointer-events: none; }
 /* Left side: a joystick appears wherever the thumb lands */
-.joy-zone {
-  position: absolute; left: 0; top: 96px; bottom: 0; width: 58%; pointer-events: auto; touch-action: none;
-  display: flex; align-items: flex-end; padding: 0 0 calc(26px + env(safe-area-inset-bottom)) 26px;
-}
-.joy-hint {
-  font: 800 13px 'Rubik', sans-serif; color: rgba(255,255,255,0.75); background: rgba(0,0,0,0.3);
-  padding: 7px 12px; border-radius: 99px; transition: opacity .3s;
-}
-.touch.used .joy-hint { opacity: 0; }
+.joy-zone { position: absolute; left: 0; top: 96px; bottom: 0; width: 58%; pointer-events: auto; touch-action: none; }
 .joy {
   position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
   background: rgba(255,255,255,0.22); border: 2px solid rgba(255,255,255,0.65); pointer-events: none;
@@ -199,10 +191,11 @@ input:focus { border-color: var(--accent); }
 }
 .touch button {
   pointer-events: auto; width: 70px; height: 70px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.5);
-  background: rgba(0,0,0,0.35); color: #fff; font: 800 13px 'Rubik', sans-serif; letter-spacing: .5px; touch-action: none;
+  background: rgba(0,0,0,0.35); color: rgba(255,255,255,0.8); font: 800 10px 'Rubik', sans-serif; letter-spacing: .3px; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .touch button.on { background: rgba(255,255,255,0.35); transform: scale(.94); }
-.touch .t-gas { width: 88px; height: 88px; background: rgba(47,224,139,0.45); font-size: 16px; }
+.touch .t-gas { width: 88px; height: 88px; background: rgba(47,224,139,0.45); font-size: 11px; }
 .touch .t-brake { background: rgba(255,71,87,0.4); }
 .touch .t-item { position: absolute; right: 8px; bottom: 104px; width: 62px; height: 62px; font-size: 26px; background: rgba(255,204,34,0.45); }
 #game { touch-action: none; }

@@ -757,11 +757,28 @@ addEventListener('keyup', (e) => {
 addEventListener('blur', () => { keys.up = keys.down = keys.left = keys.right = false; keys.steer = keys.throttle = 0; });
 
 // Touch: a joystick appears wherever the left thumb lands (drag up = gas, down = brake, sideways = steer),
-// plus GAS / BRAKE / item buttons on the right.
+// plus GAS / BRAKE / item buttons on the right. Real touches use touch events with preventDefault, because
+// iPhone Safari otherwise treats an upward drag as a page scroll and cancels the gesture halfway.
 const JOY_R = 60;
 const joy = { id: null, sx: 0, sy: 0 };
-function joyEnd(e) {
-  if (e && e.pointerId !== joy.id) return;
+function joyStart(id, x, y) {
+  if (joy.id !== null) return;
+  joy.id = id; joy.sx = x; joy.sy = y;
+  const el = $('#joy');
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  el.classList.add('on');
+}
+function joyMove(x, y) {
+  let dx = (x - joy.sx) / JOY_R, dy = (y - joy.sy) / JOY_R;
+  const l = Math.hypot(dx, dy);
+  if (l > 1) { dx /= l; dy /= l; }
+  $('#joy').firstElementChild.style.transform = `translate(${dx * 34}px,${dy * 34}px)`;
+  const dead = (v) => (Math.abs(v) < 0.12 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.12) / 0.88));
+  // softer near the middle so small thumb moves don't swing the car; full lock still reachable
+  keys.steer = Math.sign(dx) * Math.abs(dead(dx)) ** 1.4;
+  keys.throttle = Math.max(-1, Math.min(1, -dead(dy) * 1.25)); // full gas a little before the edge
+}
+function joyEnd() {
   joy.id = null;
   keys.steer = keys.throttle = 0;
   const el = $('#joy');
@@ -769,28 +786,28 @@ function joyEnd(e) {
   el.firstElementChild.style.transform = '';
 }
 function initTouch() {
-  const zone = $('#joy-zone'), el = $('#joy'), knob = el.firstElementChild;
-  zone.addEventListener('pointerdown', (e) => {
-    if (joy.id !== null) return;
+  const zone = $('#joy-zone');
+  const opts = { passive: false };
+  const find = (list) => [...list].find((t) => t.identifier === joy.id);
+  zone.addEventListener('touchstart', (e) => {
     e.preventDefault();
-    joy.id = e.pointerId; joy.sx = e.clientX; joy.sy = e.clientY;
-    el.style.left = e.clientX + 'px'; el.style.top = e.clientY + 'px';
-    el.classList.add('on');
-    $('#touch').classList.add('used');
-  });
-  addEventListener('pointermove', (e) => {
-    if (e.pointerId !== joy.id) return;
-    let dx = (e.clientX - joy.sx) / JOY_R, dy = (e.clientY - joy.sy) / JOY_R;
-    const l = Math.hypot(dx, dy);
-    if (l > 1) { dx /= l; dy /= l; }
-    knob.style.transform = `translate(${dx * 34}px,${dy * 34}px)`;
-    const dead = (v) => (Math.abs(v) < 0.12 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.12) / 0.88));
-    // softer near the middle so small thumb moves don't swing the car; full lock still reachable
-    keys.steer = Math.sign(dx) * Math.abs(dead(dx)) ** 1.4;
-    keys.throttle = Math.max(-1, Math.min(1, -dead(dy) * 1.25)); // full gas a little before the edge
-  });
-  addEventListener('pointerup', joyEnd);
-  addEventListener('pointercancel', joyEnd);
+    const t = e.changedTouches[0];
+    joyStart(t.identifier, t.clientX, t.clientY);
+  }, opts);
+  zone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = find(e.changedTouches);
+    if (t) joyMove(t.clientX, t.clientY);
+  }, opts);
+  const touchEnd = (e) => { if (find(e.changedTouches)) joyEnd(); };
+  zone.addEventListener('touchend', touchEnd);
+  zone.addEventListener('touchcancel', touchEnd);
+  // mouse (desktop testing)
+  zone.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') joyStart('mouse', e.clientX, e.clientY); });
+  addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && joy.id === 'mouse') joyMove(e.clientX, e.clientY); });
+  addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && joy.id === 'mouse') joyEnd(); });
+  // no scrolling, zooming or long-press menus from the buttons either
+  $('#touch').addEventListener('touchstart', (e) => { if (e.target.closest('button')) e.preventDefault(); }, opts);
   document.querySelectorAll('#touch button').forEach((b) => {
     const k = b.dataset.k;
     const press = (on) => (e) => {
