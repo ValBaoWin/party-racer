@@ -581,12 +581,12 @@ function openSolo() {
 async function selectSoloTrack(id) {
   solo.map = id;
   solo.ranks = { week: -1, all: -1 };
+  solo.lists = { week: [], all: [] }; // don't show the previous track's times while this one loads
   localStorage.setItem('pr_solo_map', id);
   const map = MAPS.find((m) => m.id === id);
   document.querySelectorAll('#solo-maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === id));
   $('#lb-title').textContent = `Top ${Board.TOP_N} · ${map.name}`;
-  const best = Board.personalBest(id);
-  $('#lb-mine').textContent = best != null ? `Your best: ${fmtTime(best)}` : '';
+  showMyBest();
   const ghost = loadGhost(id);
   $('#ghost-info').textContent = ghost ? `(${fmtTime(ghost.time)})` : '(finish a run to make one)';
   $('#lb-list').innerHTML = '<li class="empty">Loading…</li>';
@@ -601,7 +601,16 @@ async function selectSoloTrack(id) {
 }
 
 // Draws the solo-screen board and, after a run, the results board for the chosen period.
+// Your best = the faster of this device's saved best and your name's time on the online board.
+function showMyBest() {
+  const name = Board.nameKey($('#solo-name').value || profile.name);
+  const mine = solo.lists && solo.lists.all ? solo.lists.all.find((e) => Board.nameKey(e.name) === name) : null;
+  const times = [Board.personalBest(solo.map), mine && mine.time].filter((t) => t != null);
+  $('#lb-mine').textContent = times.length ? `Your best: ${fmtTime(Math.min(...times))}` : '';
+}
+
 function renderBoards() {
+  showMyBest();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('sel', b.dataset.period === solo.period));
   const where = Board.isOnline ? 'from everyone' : 'on this device';
   $('#lb-source').textContent = solo.period === 'week' ? `Fastest 3-lap times this week ${where} · resets Monday (UTC)` : `Fastest 3-lap times ever ${where}`;
