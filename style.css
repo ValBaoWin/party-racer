@@ -231,3 +231,31 @@ input:focus { border-color: var(--accent); }
   .hud-speed small { display: inline; margin-left: 4px; font-size: 11px; }
 }
 .host-tip { text-align: center; margin-top: 10px; }
+
+/* SOLO TIME TRIAL */
+.btn.solo { background: #8a5cff; color: #fff; }
+.solo-title { font-family: var(--display); font-weight: 400; font-size: 34px; margin: 0; color: var(--accent); text-shadow: 3px 3px 0 var(--hot); }
+.solo-spacer { width: 80px; }
+.solo-grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+.solo-side { position: sticky; top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.solo-side h2 { margin-bottom: 0; }
+.lb-list { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; min-height: 40px; }
+.lb-list li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: rgba(0,0,0,0.25); font-weight: 700; }
+.lb-list li.new { background: rgba(47,224,139,0.3); outline: 2px solid var(--go); }
+.lb-list .rank { width: 30px; font-family: var(--display); font-weight: 400; color: var(--accent); }
+.lb-list .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-list .tm { font-variant-numeric: tabular-nums; color: var(--muted); }
+.lb-list .empty { background: transparent; color: var(--muted); font-weight: 400; justify-content: center; }
+.lb-mine { min-height: 18px; }
+.hud-target { font-family: 'Rubik'; font-weight: 800; font-size: 14px; color: var(--accent); }
+.solo-verdict { text-align: center; font-size: 18px; font-weight: 800; margin: -4px 0 12px; }
+.solo-verdict .big { display: block; font-family: var(--display); font-weight: 400; font-size: 30px; color: var(--go); }
+@media (max-width: 760px) {
+  .solo-grid { grid-template-columns: 1fr; }
+  .solo-side { position: static; order: -1; }
+  .solo-title { font-size: 24px; }
+}
+#results-list li.new { background: rgba(47,224,139,0.3); outline: 2px solid var(--go); }
+#results-list .rank { width: 36px; text-align: center; font-family: var(--display); font-weight: 400; color: var(--accent); font-size: 18px; }
+#results-list .tm { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+#results-list .empty { justify-content: center; color: var(--muted); }

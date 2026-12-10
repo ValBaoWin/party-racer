@@ -1,5 +1,6 @@
 import * as R from './render3d.js';
 import { PartyRoom } from './party.js';
+import * as Board from './leaderboard.js';
 
 const $ =(sel) => document.querySelector(sel);
 const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#2fe08b', '#18dcff', '#4b7bec', '#a55eea', '#ff6bcb', '#f5f6fa', '#3d3d4e'];
@@ -458,6 +459,132 @@ function renderLobby() {
   $('#wait-host').textContent = room.state === 'racing' ? 'A race is in progress…' : 'Waiting for the host to start…';
 }
 
+// ------------------------------------------------------------------ solo time trial
+
+const SOLO_LAPS = 3;
+const solo = { map: null, list: [] };
+
+function initSolo() {
+  const mapsEl = $('#solo-maps');
+  MAPS.forEach((map) => {
+    const card = document.createElement('button');
+    card.className = 'map-card';
+    card.dataset.map = map.id;
+    const cv = document.createElement('canvas');
+    cv.width = 340; cv.height = 220;
+    card.appendChild(cv);
+    card.insertAdjacentHTML('beforeend',
+      `<div class="mc-diff">${'🔥'.repeat(map.difficulty)}</div><div class="mc-info"><div class="mc-name">${map.name}</div><div class="mc-blurb">${map.blurb}</div></div>`);
+    card.onclick = () => selectSoloTrack(map.id);
+    mapsEl.appendChild(card);
+    drawTrackThumb(cv, map);
+  });
+  const nameInput = $('#solo-name');
+  nameInput.addEventListener('input', () => {
+    profile.name = nameInput.value.trim();
+    localStorage.setItem('pr_name', profile.name);
+    $('#name').value = profile.name;
+  });
+  $('#btn-solo').onclick = () => { Sound.init(); openSolo(); };
+  $('#btn-solo-back').onclick = () => show('home');
+  $('#btn-solo-go').onclick = startSoloRace;
+  $('#btn-solo-again').onclick = startSoloRace;
+  $('#btn-solo-tracks').onclick = () => { leaveRaceView(); openSolo(); };
+}
+
+function openSolo() {
+  $('#solo-name').value = profile.name;
+  show('solo');
+  selectSoloTrack(solo.map || localStorage.getItem('pr_solo_map') || MAPS[0].id);
+}
+
+async function selectSoloTrack(id) {
+  solo.map = id;
+  localStorage.setItem('pr_solo_map', id);
+  const map = MAPS.find((m) => m.id === id);
+  document.querySelectorAll('#solo-maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === id));
+  $('#lb-title').textContent = `Top ${Board.TOP_N} · ${map.name}`;
+  $('#lb-source').textContent = Board.isOnline ? 'Fastest 3-lap times from everyone' : 'Fastest 3-lap times on this device';
+  const best = Board.personalBest(id);
+  $('#lb-mine').textContent = best != null ? `Your best: ${fmtTime(best)}` : '';
+  const listEl = $('#lb-list');
+  listEl.innerHTML = '<li class="empty">Loading…</li>';
+  try {
+    solo.list = await Board.topTimes(id);
+  } catch (e) {
+    solo.list = [];
+    if (solo.map === id) listEl.innerHTML = '<li class="empty">Couldn\'t load the leaderboard</li>';
+    return;
+  }
+  if (solo.map === id) renderBoard(listEl, solo.list, -1);
+}
+
+function renderBoard(listEl, list, highlight) {
+  listEl.innerHTML = '';
+  if (!list.length) { listEl.innerHTML = '<li class="empty">No times yet. Set the first one!</li>'; return; }
+  list.forEach((entry, i) => {
+    const li = document.createElement('li');
+    if (i === highlight) li.className = 'new';
+    li.innerHTML = `<span class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="nm"></span><span class="tm">${fmtTime(entry.time)}</span>`;
+    li.querySelector('.nm').textContent = entry.name;
+    listEl.appendChild(li);
+  });
+}
+
+function startSoloRace() {
+  let name = $('#solo-name').value.trim();
+  if (!name) {
+    $('#solo-name').focus();
+    if (app.screen === 'solo') return toast('Type your name first');
+    name = profile.name || FUN_NAMES[0];
+  }
+  profile.name = name;
+  localStorage.setItem('pr_name', name);
+  Sound.init();
+  app.me = 'solo';
+  app.room = { code: 'SOLO', hostId: 'solo', state: 'racing', settings: {}, players: [{ id: 'solo', name, color: profile.color }] };
+  startRace({ map: solo.map, mode: 'race', laps: SOLO_LAPS, grid: ['solo'] }, 4000);
+  race.solo = true;
+  race.board = solo.list;
+  $('#hud-target').classList.toggle('hidden', !solo.list.length);
+}
+
+async function finishSolo(time) {
+  const track = solo.map, name = profile.name;
+  const newBest = Board.savePersonalBest(track, time);
+  let list = solo.list, rank = -1, error = false;
+  try {
+    list = await Board.topTimes(track);
+    if (Board.qualifies(list, time)) {
+      await Board.submitTime(track, name, time);
+      list = await Board.topTimes(track);
+      rank = list.findIndex((e) => e.name === name && Math.abs(e.time - time) < 0.002);
+    }
+  } catch (e) {
+    error = true;
+  }
+  solo.list = list;
+  if (!race || !race.solo) return;
+  const map = MAPS.find((m) => m.id === track);
+  $('#results-title').textContent = `Time Trial · ${map.name}`;
+  const verdict = $('#solo-verdict');
+  verdict.classList.remove('hidden');
+  if (error) verdict.innerHTML = `<span class="big">${fmtTime(time)}</span>Couldn't reach the leaderboard, so this time wasn't saved online.`;
+  else if (rank >= 0) verdict.innerHTML = `<span class="big">${rank === 0 ? 'NEW RECORD!' : `#${rank + 1} on the board!`}</span>${fmtTime(time)}`;
+  else {
+    const cutoff = list[Board.TOP_N - 1];
+    verdict.innerHTML = `<span class="big">${fmtTime(time)}</span>${cutoff ? `Top ${Board.TOP_N} needs ${fmtTime(cutoff.time)} (${(time - cutoff.time).toFixed(2)}s faster)` : ''}`;
+  }
+  if (newBest && rank < 0 && !error) verdict.insertAdjacentHTML('beforeend', '<br>New personal best!');
+  renderBoard($('#results-list'), list, rank);
+  $('#results-host').classList.add('hidden');
+  $('#results-wait').classList.add('hidden');
+  $('#solo-actions').classList.remove('hidden');
+  $('#results').classList.remove('hidden');
+  $('#touch').classList.add('hidden');
+  if (rank >= 0) { Sound.tone(784, 0.15); setTimeout(() => Sound.tone(988, 0.15), 160); setTimeout(() => Sound.tone(1318, 0.5), 320); }
+}
+
 // ------------------------------------------------------------------ input
 
 const keys = { up: false, down: false, left: false, right: false };
@@ -525,6 +652,7 @@ function startRace(info, delay) {
 
   show('game');
   $('#results').classList.add('hidden');
+  $('#hud-target').classList.add('hidden');
   $('#spectate').classList.toggle('hidden', !race.spectator);
   $('#hud-item').classList.toggle('hidden', race.mode !== 'fun' || race.spectator);
   $('#ends-in').classList.add('hidden');
@@ -725,6 +853,7 @@ function checkLaps(me) {
     race.item = null;
     Net.send({ t: 'finish', time: race.clock });
     banner('FINISH!', 2000);
+    if (race.solo) { const t = race.clock; setTimeout(() => finishSolo(t), 1300); }
     Sound.tone(523, 0.15); setTimeout(() => Sound.tone(659, 0.15), 150); setTimeout(() => Sound.tone(784, 0.4), 300);
     return;
   }
@@ -862,6 +991,10 @@ function updateHud() {
     $('#hud-lap').textContent = `${lap}/${race.laps}`;
     $('#hud-time').textContent = fmtTime(race.finished ? race.finishTime : Math.max(0, race.clock));
     $('#hud-speed').textContent = Math.round(Math.hypot(me.vx, me.vy) * 0.45);
+    if (race.solo && race.board.length) {
+      const b = race.board;
+      $('#hud-target').textContent = `Record ${fmtTime(b[0].time)}` + (b.length >= Board.TOP_N ? ` · 5th ${fmtTime(b[Board.TOP_N - 1].time)}` : '');
+    }
   } else {
     $('#hud-pos').textContent = '👀';
     $('#hud-lap').textContent = `-/${race.laps}`;
@@ -935,6 +1068,9 @@ function drawMinimap() {
 // ------------------------------------------------------------------ results
 
 function showResults(order) {
+  $('#results-title').textContent = 'Results';
+  $('#solo-verdict').classList.add('hidden');
+  $('#solo-actions').classList.add('hidden');
   const list = $('#results-list');
   list.innerHTML = '';
   order.forEach((p, i) => {
@@ -954,6 +1090,7 @@ function showResults(order) {
 }
 
 function updateResultsButtons() {
+  if (race && race.solo) return;
   const isHost = app.room && app.room.hostId === app.me;
   $('#results-host').classList.toggle('hidden', !isHost);
   $('#results-wait').classList.toggle('hidden', isHost);
@@ -1072,8 +1209,9 @@ function frame(now) {
 R.init(canvas);
 initHome();
 initLobby();
+initSolo();
 initTouch();
-$('#btn-quit').onclick = leaveParty;
+$('#btn-quit').onclick = () => { if (race && race.solo) { leaveRaceView(); openSolo(); } else leaveParty(); };
 const viewBtn = $('#btn-view');
 function switchView() {
   const mode = R.toggleView();
@@ -1093,4 +1231,4 @@ muteBtn.onclick = () => {
 requestAnimationFrame(frame);
 
 // handy for debugging from the console
-window.__pr = { app, keys, get race() { return race; }, startRace, stepCar, updateProgress, angleDiff, STEP, R };
+window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, stepCar, updateProgress, angleDiff, STEP, R };

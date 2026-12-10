@@ -36,6 +36,7 @@
       </div>
 
       <div class="card actions">
+        <button id="btn-solo" class="btn big solo">⏱ Solo time trial</button>
         <button id="btn-create" class="btn big">Create party</button>
         <div class="or">or join with a code</div>
         <div class="join-row">
@@ -44,6 +45,32 @@
         </div>
       </div>
       <p class="hint">Arrows or WASD to drive · Space for items · C to change camera · works on phones too</p>
+    </div>
+  </section>
+
+  <section id="solo" class="screen">
+    <div class="lobby-wrap">
+      <header class="lobby-head">
+        <button id="btn-solo-back" class="btn ghost small">← Back</button>
+        <h1 class="solo-title">Time Trial</h1>
+        <div class="solo-spacer"></div>
+      </header>
+      <div class="solo-grid">
+        <div class="card">
+          <h2>Pick a track</h2>
+          <div id="solo-maps" class="maps"></div>
+        </div>
+        <div class="card solo-side">
+          <h2 id="lb-title">Fastest times</h2>
+          <div id="lb-source" class="muted small-text"></div>
+          <ol id="lb-list" class="lb-list"></ol>
+          <div id="lb-mine" class="lb-mine muted small-text"></div>
+          <label class="lbl" for="solo-name">Your name</label>
+          <input id="solo-name" maxlength="16" placeholder="Your name" autocomplete="off">
+          <button id="btn-solo-go" class="btn big go">Race 3 laps</button>
+          <p class="muted small-text">No items, just you and the clock. Beat a top 5 time and your name goes on the board.</p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -102,6 +129,7 @@
         <div class="hud-pos"><span id="hud-pos">1</span><small id="hud-pos-of">/1</small></div>
         <div class="hud-lap">LAP <span id="hud-lap">1/3</span></div>
         <div class="hud-time" id="hud-time">0:00.000</div>
+        <div class="hud-target hidden" id="hud-target"></div>
       </div>
       <div id="hud-item" class="hud-item hidden"><div id="item-icon"></div><small class="item-key">SPACE</small></div>
       <canvas id="minimap" width="180" height="140"></canvas>
@@ -132,13 +160,18 @@
 
     <div id="results" class="results hidden">
       <div class="card results-card">
-        <h2>Results</h2>
+        <h2 id="results-title">Results</h2>
+        <div id="solo-verdict" class="solo-verdict hidden"></div>
         <ol id="results-list"></ol>
         <div id="results-host" class="results-actions">
           <button id="btn-again" class="btn big go">Race again</button>
           <button id="btn-to-lobby" class="btn">Change track</button>
         </div>
         <div id="results-wait" class="muted">Waiting for the host…</div>
+        <div id="solo-actions" class="results-actions hidden">
+          <button id="btn-solo-again" class="btn big go">Try again</button>
+          <button id="btn-solo-tracks" class="btn">Change track</button>
+        </div>
       </div>
     </div>
   </section>
