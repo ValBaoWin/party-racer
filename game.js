@@ -736,7 +736,7 @@ async function finishSolo(time, recording) {
 
 // ------------------------------------------------------------------ input
 
-const keys = { up: false, down: false, left: false, right: false };
+const keys = { up: false, down: false, left: false, right: false, steer: 0, throttle: 0 };
 const KEYMAP = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
@@ -754,9 +754,43 @@ addEventListener('keyup', (e) => {
   const k = KEYMAP[e.code];
   if (k && k !== 'item') keys[k] = false;
 });
-addEventListener('blur', () => { keys.up = keys.down = keys.left = keys.right = false; });
+addEventListener('blur', () => { keys.up = keys.down = keys.left = keys.right = false; keys.steer = keys.throttle = 0; });
 
+// Touch: a joystick appears wherever the left thumb lands (drag up = gas, down = brake, sideways = steer),
+// plus GAS / BRAKE / item buttons on the right.
+const JOY_R = 60;
+const joy = { id: null, sx: 0, sy: 0 };
+function joyEnd(e) {
+  if (e && e.pointerId !== joy.id) return;
+  joy.id = null;
+  keys.steer = keys.throttle = 0;
+  const el = $('#joy');
+  el.classList.remove('on');
+  el.firstElementChild.style.transform = '';
+}
 function initTouch() {
+  const zone = $('#joy-zone'), el = $('#joy'), knob = el.firstElementChild;
+  zone.addEventListener('pointerdown', (e) => {
+    if (joy.id !== null) return;
+    e.preventDefault();
+    joy.id = e.pointerId; joy.sx = e.clientX; joy.sy = e.clientY;
+    el.style.left = e.clientX + 'px'; el.style.top = e.clientY + 'px';
+    el.classList.add('on');
+    $('#touch').classList.add('used');
+  });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joy.id) return;
+    let dx = (e.clientX - joy.sx) / JOY_R, dy = (e.clientY - joy.sy) / JOY_R;
+    const l = Math.hypot(dx, dy);
+    if (l > 1) { dx /= l; dy /= l; }
+    knob.style.transform = `translate(${dx * 34}px,${dy * 34}px)`;
+    const dead = (v) => (Math.abs(v) < 0.12 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.12) / 0.88));
+    // softer near the middle so small thumb moves don't swing the car; full lock still reachable
+    keys.steer = Math.sign(dx) * Math.abs(dead(dx)) ** 1.4;
+    keys.throttle = Math.max(-1, Math.min(1, -dead(dy) * 1.25)); // full gas a little before the edge
+  });
+  addEventListener('pointerup', joyEnd);
+  addEventListener('pointercancel', joyEnd);
   document.querySelectorAll('#touch button').forEach((b) => {
     const k = b.dataset.k;
     const press = (on) => (e) => {
@@ -808,6 +842,7 @@ function startRace(info, delay) {
   $('#hud-item').classList.toggle('hidden', race.mode !== 'fun' || race.spectator);
   $('#ends-in').classList.add('hidden');
   $('#touch').classList.toggle('hidden', !isTouch || race.spectator);
+  joyEnd();
   $('#banner').classList.remove('show');
   $('#countdown').textContent = '';
   setupMinimap();
@@ -842,13 +877,15 @@ function stepCar(car, dt, ctl) {
   } else {
     const boosting = car.boost > 0;
     const top = (car.offroad ? PHYS.offroadMax : PHYS.maxSpeed) * (boosting ? 1.5 : 1);
-    const thrust = (ctl.up ? PHYS.accel * (boosting ? 1.8 : 1) * (vf < 0 ? 2 : 1) : 0) + (boosting ? 350 : 0);
+    // gas/brake are 0..1: keys give 1, the touch joystick gives anything in between
+    const gas = ctl.up ? 1 : Math.max(0, ctl.throttle || 0), brake = ctl.down ? 1 : Math.max(0, -(ctl.throttle || 0));
+    const thrust = gas * PHYS.accel * (boosting ? 1.8 : 1) * (vf < 0 ? 2 : 1) + (boosting ? 350 : 0);
     if (thrust) vf = Math.min(vf + thrust * dt, Math.max(vf, top)); // accelerate up to top speed, never past it
-    if (ctl.down) vf -= (vf > 5 ? PHYS.brake : PHYS.accel * 0.6) * dt;
-    if (!ctl.up && !ctl.down && !boosting) vf -= vf * 0.9 * dt;
+    if (brake) vf -= brake * (vf > 5 ? PHYS.brake : PHYS.accel * 0.6) * dt;
+    if (!gas && !brake && !boosting) vf -= vf * 0.9 * dt;
     if (vf > top) vf -= (vf - top) * (car.offroad ? 3.5 : 2.5) * dt;
     if (vf < -PHYS.reverse) vf = -PHYS.reverse;
-    const steer = (ctl.right ? 1 : 0) - (ctl.left ? 1 : 0);
+    const steer = (ctl.right ? 1 : 0) - (ctl.left ? 1 : 0) || ctl.steer || 0;
     const authority = Math.min(1, Math.abs(vf) / 110) * (vf >= 0 ? 1 : -1);
     const highSpeedDamp = 1 - 0.3 * Math.min(1, Math.abs(vf) / PHYS.maxSpeed);
     car.a += steer * PHYS.turn * highSpeedDamp * authority * dt;
