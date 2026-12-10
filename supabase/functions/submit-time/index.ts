@@ -1,5 +1,6 @@
 // submit-time: the only way a time-trial result gets onto the leaderboard.
-// The browser sends { track, name, time }. This function checks them, then writes with the
+// The browser sends { track, name, time } after every finished run. This function checks them, records
+// the run in the private runs table, and adds it to the board if it makes the top 5. It writes with the
 // project's secret (service role) key, which never leaves Supabase. Clients cannot write to the table.
 //
 // Deploy:  supabase functions deploy submit-time --no-verify-jwt
@@ -72,6 +73,14 @@ Deno.serve(async (req) => {
   const problem = nameProblem(body.name);
   if (problem) return reply({ error: problem }, 422);
   const name = cleanName(body.name);
+
+  // Every valid run goes into the private runs table (never shown in the game), board or not.
+  const logged = await db('runs', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000 }),
+  });
+  if (!logged.ok) console.error('recording run failed', logged.status, await logged.text());
 
   // Save the time if it makes this week's top 5 or the all-time top 5. Each board shows one time per
   // racer (names compared ignoring case), so a racer already on a board only counts if they beat their own time.

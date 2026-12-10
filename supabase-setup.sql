@@ -38,3 +38,18 @@ create or replace view public.times_week as
   where created_at >= date_trunc('week', now() at time zone 'utc') at time zone 'utc';
 revoke all on public.times_week from anon, authenticated;
 grant select on public.times_week to anon, authenticated;
+
+-- Private history of every finished solo run (not just leaderboard times), for the game's owner to look
+-- at in the dashboard. Browsers can't read or write it at all: RLS is on with no policies and no grants.
+create table if not exists public.runs (
+  id bigint generated always as identity primary key,
+  track text not null,
+  name text not null,
+  time real not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists runs_track_name on public.runs (track, lower(name));
+alter table public.runs enable row level security;
+alter table public.runs force row level security;
+revoke all on public.runs from anon, authenticated;
+grant select, insert on public.runs to service_role;

@@ -720,8 +720,10 @@ async function finishSolo(time, recording) {
   const ranks = { week: -1, all: -1 };
   try {
     lists = await Board.topBoth(track);
-    if (Board.qualifies(lists.week, time, name) || Board.qualifies(lists.all, time, name)) {
-      await Board.submitTime(track, name, time);
+    const onBoard = Board.qualifies(lists.week, time, name) || Board.qualifies(lists.all, time, name);
+    // online, every run is sent (the server keeps a private history); offline, only board times are kept
+    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time);
+    if (onBoard) {
       lists = await Board.topBoth(track);
       for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => Board.nameKey(e.name) === Board.nameKey(name) && Math.abs(e.time - time) < 0.002);
     }
