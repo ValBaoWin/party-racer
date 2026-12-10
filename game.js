@@ -111,8 +111,20 @@ const Sound = {
   engine: null,
   lastThud: 0,
   init() {
-    if (this.ctx) return;
-    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* no audio */ }
+    if (!this.ctx) {
+      // iPhone: play through the speaker even when the silent switch is on (the 🔊 button still mutes)
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
+      try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    }
+    // Browsers (iPhones especially) start audio paused until a tap; resume on every tap until it runs.
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+      // a silent blip during the tap is what actually unlocks older iPhones
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.ctx.createBuffer(1, 1, 22050);
+      src.connect(this.ctx.destination);
+      src.start(0);
+    }
   },
   tone(freq, dur = 0.15, type = 'square', vol = 0.12, slide = 0) {
     if (!this.ctx || this.muted) return;
@@ -163,7 +175,7 @@ const Sound = {
     if (!this.engine) return;
     const t = this.ctx.currentTime;
     this.engine.osc.frequency.setTargetAtTime(45 + speed * 0.22 + (boosting ? 40 : 0), t, 0.05);
-    this.engine.gain.gain.setTargetAtTime(this.muted ? 0 : 0.03 + Math.min(speed, 500) / 500 * 0.03, t, 0.1);
+    this.engine.gain.gain.setTargetAtTime(this.muted ? 0 : 0.06 + Math.min(speed, 500) / 500 * 0.07, t, 0.1);
   },
   engineOff() {
     if (!this.engine) return;
@@ -171,6 +183,11 @@ const Sound = {
     this.engine = null;
   },
 };
+
+// Any tap or key press unlocks audio (covers players who arrive through an invite link), and coming
+// back to the tab wakes it up again after the phone paused it.
+['touchend', 'pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => Sound.init(), { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Sound.ctx) Sound.ctx.resume().catch(() => {}); });
 
 // ------------------------------------------------------------------ network
 
