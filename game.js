@@ -1459,6 +1459,18 @@ function switchView() {
 }
 viewBtn.onclick = switchView;
 addEventListener('keydown', (e) => { if (e.code === 'KeyC' && app.screen === 'game' && e.target.tagName !== 'INPUT') switchView(); });
+addEventListener('keydown', (e) => { if (e.code === 'KeyR' && !e.repeat && app.screen === 'game' && e.target.tagName !== 'INPUT') resetCar(); });
+
+// R: put the car back in the middle of the road where it is, facing forward, stopped. Lap progress is kept.
+function resetCar() {
+  const me = race && race.myCar;
+  if (!me || race.spectator || race.finished || race.clock < 0) return;
+  const p = race.track.pointAt(me.s);
+  me.x = p.x; me.y = p.y; me.a = p.angle;
+  me.vx = me.vy = me.vr = 0;
+  me.spin = 0; me.offroad = false;
+  me.hint = race.track.nearest(me.x, me.y, me.hint, 40).i; // stay on the same level on bridge tracks
+}
 $('#btn-again').onclick = () => Net.send({ t: 'start' });
 $('#btn-to-lobby').onclick = () => Net.send({ t: 'lobby' });
 const muteBtn = $('#btn-mute');

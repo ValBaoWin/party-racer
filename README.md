@@ -14,7 +14,7 @@ code or the invite link, pick a track, and race with a chase camera behind your 
   Ghosts are saved on your device.
 - **🚗 5 car bodies**: Racer, Muscle, Buggy, Formula and Pickup, in any color. Looks only, so every car drives the same
   and times stay fair. Friends see your car in parties.
-- Controls: arrows / WASD to drive, Space to use an item, C to switch camera (chase / far / top-down). Phones get a joystick (drag on the left side: up = gas, down = brake, sideways = steer) plus BRAKE and item buttons.
+- Controls: arrows / WASD to drive, Space to use an item, C to switch camera (chase / far / top-down), R to reset onto the road. Phones get a joystick (drag on the left side: up = gas, down = brake, sideways = steer) plus BRAKE and item buttons.
 
 ## No server needed
 
