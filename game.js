@@ -840,6 +840,7 @@ function startRace(info, delay) {
   $('#res-tabs').classList.add('hidden');
   $('#spectate').classList.toggle('hidden', !race.spectator);
   $('#hud-item').classList.toggle('hidden', race.mode !== 'fun' || race.spectator);
+  $('#touch .t-item').classList.toggle('hidden', race.mode !== 'fun'); // items only exist in Fun mode
   $('#ends-in').classList.add('hidden');
   $('#touch').classList.toggle('hidden', !isTouch || race.spectator);
   joyEnd();
