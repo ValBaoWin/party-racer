@@ -201,15 +201,20 @@ function buildTrackMeshes(tr, th) {
     return mesh;
   };
 
+  // The run-off is two side strips that stop just under the curbs instead of one sheet under the road:
+  // on sloped curves overlapping sheets bend differently and the lower one pokes through the road.
   const runoffTex = speckleTexture('#ffffff', 0.07);
-  mk(strip(tr, flat(-outer), flat(outer), () => th.runoff), { map: runoffTex, repeat: 2 });
+  mk(strip(tr, flat(-outer), flat(-half + 1), () => th.runoff), { map: runoffTex, repeat: 2 });
+  mk(strip(tr, flat(half - 1), flat(outer), () => th.runoff), { map: runoffTex, repeat: 2 });
   const roadTex = speckleTexture('#ffffff', 0.09);
   mk(strip(tr, flat(-half), flat(half), () => th.track), { map: roadTex, offset: 1, rough: th.ice ? 0.15 : 0.9 });
   const curb = (i, s) => (Math.floor(s / 30) % 2 ? th.curbA : th.curbB);
   const glow = !!th.night; // neon edges light up at night
-  mk(strip(tr, flat(half - 2), flat(half + 14), curb, true), { offset: 2, glow });
-  mk(strip(tr, flat(-half - 14), flat(-half + 2), curb, true), { offset: 2, glow });
-  mk(strip(tr, flat(-3), flat(3), (i, s) => (s % 100 < 46 ? th.line : null)), { offset: 3, glow });
+  const raisedBy = (lift) => (o) => () => [o, lift]; // curbs and line sit a hair above the road for the same reason
+  const curbEdge = raisedBy(0.25), lineEdge = raisedBy(0.35);
+  mk(strip(tr, curbEdge(half - 2), curbEdge(half + 14), curb, true), { offset: 2, glow });
+  mk(strip(tr, curbEdge(-half - 14), curbEdge(-half + 2), curb, true), { offset: 2, glow });
+  mk(strip(tr, lineEdge(-3), lineEdge(3), (i, s) => (s % 100 < 46 ? th.line : null)), { offset: 3, glow });
 
   const wall = (i, s) => (Math.floor(s / 40) % 2 ? th.barrier : '#ffffff');
   [1, -1].forEach((side) => {
