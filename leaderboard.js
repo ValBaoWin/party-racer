@@ -16,7 +16,18 @@ const localKey = (track) => `pr_times_${track}`;
 const readLocal = (track) => {
   try { return JSON.parse(localStorage.getItem(localKey(track))) || []; } catch (e) { return []; }
 };
-const fastest = (list) => [...list].sort((a, b) => a.time - b.time).slice(0, TOP_N);
+// One entry per racer: names are compared ignoring case and spaces at the ends.
+export const nameKey = (name) => String(name || '').trim().toLowerCase();
+export function bestPerName(list) {
+  const seen = new Set();
+  return [...list].sort((a, b) => a.time - b.time).filter((e) => {
+    const k = nameKey(e.name);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+const fastest = (list) => bestPerName(list).slice(0, TOP_N);
 const thisWeek = (list) => list.filter((e) => e.date && new Date(e.date) >= weekStart());
 
 const base = () => SUPABASE_URL.replace(/\/$/, '');
@@ -26,11 +37,12 @@ const base = () => SUPABASE_URL.replace(/\/$/, '');
 export async function topTimes(track, period = 'all') {
   if (!isOnline) return fastest(period === 'week' ? thisWeek(readLocal(track)) : readLocal(track));
   const table = period === 'week' ? 'times_week' : 'times';
-  const res = await fetch(`${base()}/rest/v1/${table}?track=eq.${encodeURIComponent(track)}&select=name,time&order=time.asc&limit=${TOP_N}`, {
+  // read extra rows so the board still has 5 different racers after repeats are dropped
+  const res = await fetch(`${base()}/rest/v1/${table}?track=eq.${encodeURIComponent(track)}&select=name,time&order=time.asc&limit=100`, {
     headers: { apikey: SUPABASE_KEY },
   });
   if (!res.ok) throw new Error(`Leaderboard error ${res.status}`);
-  return res.json();
+  return fastest(await res.json());
 }
 
 export async function topBoth(track) {
@@ -38,7 +50,12 @@ export async function topBoth(track) {
   return { week, all };
 }
 
-export const qualifies = (list, time) => list.length < TOP_N || time < list[list.length - 1].time;
+// Would this time put `name` on the board? A racer already on it only counts if they beat their own time.
+export function qualifies(list, time, name) {
+  const mine = list.find((e) => nameKey(e.name) === nameKey(name));
+  if (mine) return time < mine.time;
+  return list.length < TOP_N || time < list[list.length - 1].time;
+}
 
 // Writes go through the submit-time Edge Function, which checks the time and name.
 // Throws an Error whose message can be shown to the player when the time is refused.

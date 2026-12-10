@@ -694,10 +694,10 @@ async function finishSolo(time, recording) {
   const ranks = { week: -1, all: -1 };
   try {
     lists = await Board.topBoth(track);
-    if (Board.qualifies(lists.week, time) || Board.qualifies(lists.all, time)) {
+    if (Board.qualifies(lists.week, time, name) || Board.qualifies(lists.all, time, name)) {
       await Board.submitTime(track, name, time);
       lists = await Board.topBoth(track);
-      for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => e.name === name && Math.abs(e.time - time) < 0.002);
+      for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => Board.nameKey(e.name) === Board.nameKey(name) && Math.abs(e.time - time) < 0.002);
     }
   } catch (e) {
     error = e.refused ? e.message : 'Couldn\'t reach the leaderboard, so this time wasn\'t saved online.';
