@@ -1,6 +1,6 @@
 import * as R from './render3d.js?v=s2';
 import { PartyRoom } from './party.js?v=s2';
-import * as Board from './leaderboard.js';
+import * as Board from './leaderboard.js?v=s4';
 import { nameProblem, cleanName } from './names.js';
 
 const $ =(sel) => document.querySelector(sel);
@@ -763,7 +763,10 @@ async function finishSolo(time, recording, air) {
     lists = await Board.topBoth(track);
     const onBoard = Board.qualifies(lists.week, time, name) || Board.qualifies(lists.all, time, name);
     // online, every run is sent (the server keeps a private history); offline, only board times are kept
-    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time);
+    // the replay (x, y every GHOST_STEP) goes along so the server can check the run was real
+    const path = [];
+    for (let i = 0; recording && i + 1 < recording.length; i += 4) path.push(recording[i], recording[i + 1]);
+    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time, path);
     if (onBoard) {
       lists = await Board.topBoth(track);
       for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => Board.nameKey(e.name) === Board.nameKey(name) && Math.abs(e.time - time) < 0.002);

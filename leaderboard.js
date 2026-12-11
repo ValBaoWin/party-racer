@@ -59,7 +59,7 @@ export function qualifies(list, time, name) {
 
 // Writes go through the submit-time Edge Function, which checks the time and name.
 // Throws an Error whose message can be shown to the player when the time is refused.
-export async function submitTime(track, name, time) {
+export async function submitTime(track, name, time, path = []) {
   const entry = { name: name.slice(0, 16), time: Math.round(time * 1000) / 1000, date: new Date().toISOString() };
   if (!isOnline) {
     // keep whatever is still on either board
@@ -71,7 +71,7 @@ export async function submitTime(track, name, time) {
   const res = await fetch(`${base()}/functions/v1/submit-time`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ track, name: entry.name, time: entry.time }),
+    body: JSON.stringify({ track, name: entry.name, time: entry.time, path }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || `Leaderboard error ${res.status}`), { refused: res.status < 500 });

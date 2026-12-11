@@ -1,5 +1,6 @@
 // submit-time: the only way a time-trial result gets onto the leaderboard.
-// The browser sends { track, name, time } after every finished run. This function checks them, records
+// The browser sends { track, name, time, path } after every finished run (path = the replay, x and y every
+// 0.05 s). This function checks them, replays the run against the track (check-run.js), records
 // the run in the private runs table, and adds it to the board if it makes the top 5. It writes with the
 // project's secret (service role) key, which never leaves Supabase. Clients cannot write to the table.
 //
@@ -7,6 +8,9 @@
 // (--no-verify-jwt because the game calls it with the public publishable key, not a user login)
 
 import { cleanName, nameProblem } from '../../../names.js';
+import '../../../maps.js'; // sets globalThis.MAPS (when bundled for the dashboard: (this) -> (globalThis))
+import '../../../track.js'; // sets globalThis.getTrack
+import { checkRun } from './check-run.js';
 
 const LAPS = 3;
 const TOP_N = 5;
@@ -63,7 +67,7 @@ Deno.serve(async (req) => {
   const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
   if (tooMany(ip)) return reply({ error: 'Too many times sent. Wait a minute and try again' }, 429);
 
-  let body: { track?: unknown; name?: unknown; time?: unknown };
+  let body: { track?: unknown; name?: unknown; time?: unknown; path?: unknown };
   try { body = await req.json(); } catch (_) { return reply({ error: 'Bad request' }, 400); }
 
   const track = typeof body.track === 'string' && Object.hasOwn(FASTEST, body.track) ? body.track as keyof typeof FASTEST : null;
@@ -72,6 +76,14 @@ Deno.serve(async (req) => {
   const time = body.time;
   if (typeof time !== 'number' || !Number.isFinite(time) || time < FASTEST[track] || time > SLOWEST) {
     return reply({ error: `That isn't a possible ${LAPS}-lap time for this track` }, 422);
+  }
+
+  // The replay must be a real 3-lap drive that fits the time (no speed hacks, shortcuts or made-up times).
+  const refused = checkRun(track, time, body.path);
+  if (refused) {
+    console.warn('run refused', track, time, refused);
+    const reloadHint = refused === 'Missing replay' ? '. Reload the page to get the latest version' : '';
+    return reply({ error: `Time not saved: ${refused.toLowerCase()}${reloadHint}` }, 422);
   }
 
   const problem = nameProblem(body.name);
