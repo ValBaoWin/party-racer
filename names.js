@@ -12,6 +12,9 @@ const ANYWHERE = [
   'nigger', 'nigga', 'faggot', 'retard', 'penis', 'vagina', 'porn', 'nazi', 'hitler', 'twat',
   'jizz', 'dildo', 'molest', 'pedophile', 'kike', 'chink', 'dickhead', 'cocksucker', 'wetback', 'biatch',
 ];
+// Also blocked anywhere, but without the swapped-letter spellings, which would catch normal words
+// (sucks swapped is skus, as in discus).
+const ANYWHERE_NO_SWAPS = ['sucks']; // ERICSUCKS: names that put another player down
 // Blocked only as a whole word (with endings like -s, -y, -head), because they hide
 // inside normal words: class, title, cocktail, analysis, grape, spice, raccoon.
 const WHOLE = [
@@ -38,14 +41,14 @@ function swaps(word) {
 }
 
 // Each blocked word is compared in the form that keeps its double letters only if it has any.
-function buildSets(words, endings) {
+function buildSets(words, endings, withSwaps = true) {
   const sets = { strict: new Set(), loose: new Set() };
   for (const word of words) {
     const sounded = soundAlike(word);
     const usesLoose = /(.)\1/.test(sounded);
     const squeeze = usesLoose ? loose : strict;
     const base = squeeze(sounded);
-    const spellings = [base, ...swaps(base)];
+    const spellings = withSwaps ? [base, ...swaps(base)] : [base];
     const noVowels = base.replace(/[aeiou]/g, '');
     if (noVowels.length >= 4) spellings.push(noVowels);
     for (const spelling of spellings) {
@@ -55,6 +58,7 @@ function buildSets(words, endings) {
   return sets;
 }
 const ANYWHERE_SETS = buildSets(ANYWHERE, ['']);
+for (const [form, set] of Object.entries(buildSets(ANYWHERE_NO_SWAPS, [''], false))) for (const w of set) ANYWHERE_SETS[form].add(w);
 const WHOLE_SETS = buildSets(WHOLE, ENDINGS);
 
 // A lowercase l between capitals looks like a capital I (BlTCH), and a capital I after a lowercase
