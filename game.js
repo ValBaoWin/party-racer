@@ -1,7 +1,7 @@
 import * as R from './render3d.js?v=s2';
-import { PartyRoom } from './party.js?v=s2';
+import { PartyRoom } from './party.js?v=s5';
 import * as Board from './leaderboard.js?v=s4';
-import { nameProblem, cleanName } from './names.js';
+import { nameProblem, cleanName } from './names.js?v=s5';
 
 const $ =(sel) => document.querySelector(sel);
 const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#2fe08b', '#18dcff', '#4b7bec', '#a55eea', '#ff6bcb', '#f5f6fa', '#3d3d4e'];

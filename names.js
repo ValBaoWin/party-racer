@@ -1,6 +1,6 @@
 // Player-name filter, shared by the game and the submit-time Edge Function.
 // Catches bad words even when they are disguised with:
-//   look-alike numbers/symbols (sh1t, a$$, b!tch), swapped letters (fcuk, pron),
+//   look-alike numbers/symbols (sh1t, a$$, b!tch), l for I and I for l (BlTCH, sIut), swapped letters (fcuk, pron),
 //   stretched letters (fuuuck), spaced or dotted letters (f u c k, f.u.c.k),
 //   sound-alikes (phuk, kunt, fvck), missing vowels (btch), accents and Cyrillic look-alikes.
 
@@ -57,8 +57,21 @@ function buildSets(words, endings) {
 const ANYWHERE_SETS = buildSets(ANYWHERE, ['']);
 const WHOLE_SETS = buildSets(WHOLE, ENDINGS);
 
+// A lowercase l between capitals looks like a capital I (BlTCH), and a capital I after a lowercase
+// letter looks like an l (sIut). Normal words aren't written that way, so only those letters are read the other way.
+function lookalikeCase(name) {
+  return name
+    .replace(/(?<=[A-Z])l(?![a-z])|(?<![a-z])l(?=[A-Z])/g, 'i')
+    .replace(/(?<=[a-z])I/g, 'l');
+}
+
 // Every reading of the name: 1 and | may be i or l, y may stand for i, * hides a vowel (c*nt).
 function readings(name) {
+  const swapped = lookalikeCase(name.normalize('NFKD').replace(/\p{M}/gu, ''));
+  return swapped === name ? baseReadings(name) : [...baseReadings(name), ...baseReadings(swapped)];
+}
+
+function baseReadings(name) {
   const folded = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/./gu, (c) => LOOKALIKE[c] || c);
   const out = [];
   for (const one of ['i', 'l']) {
