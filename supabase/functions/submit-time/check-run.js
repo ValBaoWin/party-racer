@@ -19,6 +19,9 @@ const EDGE_SLACK = 25; // the barrier is at half + runoff - car radius; allow ro
 // The game gives no lap credit for a jump of 250 or more in one physics step (updateProgress). A replay
 // sample spans several steps, so it also holds the car's own movement (up to ~45 at boost speed).
 const SKIP = 250 + 50;
+// ...except a jump under 450 (CORNER_FLIP in game.js) while the car is inside the barriers on both sides of it:
+// on the grass inside a tight corner the closest road point flips across the bend, and the game credits that.
+const CORNER = 450 + 50;
 const WINDOW = 20; // speed is checked over 20 samples (1 s): samples are taken on screen frames, so each
                    // one can be a frame late, which makes single steps look faster than they were
 const JITTER = 0.06; // seconds of timing slack per window (a few screen frames)
@@ -65,9 +68,11 @@ export function checkRun(trackId, time, path) {
       for (let j = k - WINDOW + 1; j <= k; j++) { dist += steps[j]; boost = boost || boosted[j]; }
       if (dist > (boost ? BOOST_OK : SPEED_OK) * (WINDOW * STEP + JITTER) + 4) return 'Car went faster than possible';
     }
-    // A jump this big (on the grass at a tight corner the closest road point can flip to another part of
-    // the track) gets no lap credit, exactly like the game, so it can't help: the laps still have to be driven.
-    if (respawn || Math.abs(ds) < SKIP) progress += ds;
+    // A bigger jump gets no lap credit, exactly like the game, so it can't help: the laps still have to be
+    // driven. A corner flip (see CORNER) is credited, as in the game.
+    const was = tr.pointAt(s), wasI = hint;
+    const cornerFlip = Math.abs(ds) < CORNER && Math.hypot(x - was.x, y - was.y) <= tr.half[wasI] + tr.runoffAt[wasI] + EDGE_SLACK;
+    if (respawn || Math.abs(ds) < SKIP || cornerFlip) progress += ds;
     s = near.s;
     hint = near.i;
   }

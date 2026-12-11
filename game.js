@@ -1089,6 +1089,12 @@ function ownBranchNearest(car) {
   return near.d > tr.width / 2 + tr.runoff + 150 ? tr.nearest(car.x, car.y) : near;
 }
 
+const CORNER_FLIP = 450;
+function insideBarriers(tr, car, near) {
+  const was = tr.pointAt(car.s), i = car.hint ?? near.i;
+  return near.d <= tr.half[near.i] + tr.runoffAt[near.i] && Math.hypot(car.x - was.x, car.y - was.y) <= tr.half[i] + tr.runoffAt[i];
+}
+
 function updateProgress(car) {
   const tr = race.track;
   const near = ownBranchNearest(car);
@@ -1096,7 +1102,9 @@ function updateProgress(car) {
   let ds = near.s - car.s;
   if (ds > tr.length / 2) ds -= tr.length;
   if (ds < -tr.length / 2) ds += tr.length;
-  if (Math.abs(ds) < 250) car.tp += ds; // big jumps = shortcut or glitch, no credit
+  // Big jumps = shortcut or glitch, no credit. Except on the grass inside a tight corner, where the closest
+  // road point flips across the bend while the car is still inside the barriers: that's a real drive.
+  if (Math.abs(ds) < 250 || (Math.abs(ds) < CORNER_FLIP && insideBarriers(tr, car, near))) car.tp += ds;
   car.s = near.s;
 }
 
