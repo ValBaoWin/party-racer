@@ -67,10 +67,13 @@
       minY = Math.min(minY, ys[i]); maxY = Math.max(maxY, ys[i]);
     }
 
-    const path = new Path2D();
-    path.moveTo(xs[0], ys[0]);
-    for (let i = 1; i < count; i++) path.lineTo(xs[i], ys[i]);
-    path.closePath();
+    // outline for drawing track maps (browsers only: the leaderboard server builds tracks too)
+    const path = typeof Path2D === 'undefined' ? null : new Path2D();
+    if (path) {
+      path.moveTo(xs[0], ys[0]);
+      for (let i = 1; i < count; i++) path.lineTo(xs[i], ys[i]);
+      path.closePath();
+    }
 
     // Nearest point on the centerline. With a hint index, only searches nearby segments,
     // which keeps each car on its own branch where the track crosses itself.
