@@ -1489,17 +1489,9 @@ viewBtn.onclick = switchView;
 addEventListener('keydown', (e) => { if (e.code === 'KeyC' && app.screen === 'game' && e.target.tagName !== 'INPUT') switchView(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyR' && !e.repeat && app.screen === 'game' && e.target.tagName !== 'INPUT') resetCar(); });
 
-// R in a solo time trial restarts the whole run: back to the start line, timer and laps from zero.
-// In a party the race is shared, so R only puts the car back in the middle of the road where it is.
+// R restarts a solo time trial: back to the start line, timer and laps from zero. It does nothing in parties.
 function resetCar() {
-  if (race && race.solo) { startSoloRace(); return; }
-  const me = race && race.myCar;
-  if (!me || race.spectator || race.finished || race.clock < 0) return;
-  const p = race.track.pointAt(me.s);
-  me.x = p.x; me.y = p.y; me.a = p.angle;
-  me.vx = me.vy = me.vr = 0;
-  me.spin = 0; me.offroad = false;
-  me.hint = race.track.nearest(me.x, me.y, me.hint, 40).i; // stay on the same level on bridge tracks
+  if (race && race.solo) startSoloRace();
 }
 $('#btn-again').onclick = () => Net.send({ t: 'start' });
 $('#btn-to-lobby').onclick = () => Net.send({ t: 'lobby' });
