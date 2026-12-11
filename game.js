@@ -1104,12 +1104,18 @@ function collideCars(me) {
     const d = Math.hypot(dx, dy);
     if (d <= 0 || d >= CAR_R * 2) continue;
     const nx = dx / d, ny = dy / d;
-    me.x += nx * (CAR_R * 2 - d);
-    me.y += ny * (CAR_R * 2 - d);
+    // Each player's game pushes its own car, so move only half the overlap, a little per step.
+    // (Moving the whole overlap every step let a car glued to your bumper fling you along.)
+    const push = Math.min(3, (CAR_R * 2 - d) * 0.5);
+    me.x += nx * push;
+    me.y += ny * push;
     const rel = (me.vx - c.vx) * nx + (me.vy - c.vy) * ny;
     if (rel < 0) {
-      me.vx -= nx * rel * 0.8;
-      me.vy -= ny * rel * 0.8;
+      const before = Math.hypot(me.vx, me.vy);
+      me.vx -= nx * rel * 0.5;
+      me.vy -= ny * rel * 0.5;
+      const after = Math.hypot(me.vx, me.vy), cap = Math.max(before, PHYS.maxSpeed);
+      if (after > cap) { me.vx *= cap / after; me.vy *= cap / after; } // a bump never makes you faster than top speed
       if (rel < -120) Sound.thud();
     }
   }
@@ -1587,4 +1593,5 @@ muteBtn.onclick = () => {
 requestAnimationFrame(frame);
 
 // handy for debugging from the console
-window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, ghostPose, ghostTimeAt, stepCar, updateProgress, trackFeatures, angleDiff, STEP, R };
+// Test hook for local bot tests only: never on the live site (it let people change their car from the console).
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, ghostPose, ghostTimeAt, stepCar, updateProgress, trackFeatures, collideCars, angleDiff, STEP, R };
