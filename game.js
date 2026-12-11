@@ -741,7 +741,7 @@ function updateSoloHud(me) {
 }
 
 async function finishSolo(time, recording) {
-  const track = solo.map, name = profile.name;
+  const track = solo.map, name = profile.name, thisRace = race;
   const newBest = Board.savePersonalBest(track, time);
   const newGhost = Boolean(recording && recording.length >= 8 && saveGhost(track, time, recording));
   let lists = solo.lists, error = null;
@@ -760,7 +760,7 @@ async function finishSolo(time, recording) {
   }
   solo.lists = lists;
   solo.ranks = ranks;
-  if (!race || !race.solo) return;
+  if (!race || race !== thisRace) return; // left, or pressed R for a new run while the time was saving
   const map = MAPS.find((m) => m.id === track);
   $('#results-title').textContent = `Time Trial · ${map.name}`;
   const verdict = $('#solo-verdict');
@@ -1489,8 +1489,10 @@ viewBtn.onclick = switchView;
 addEventListener('keydown', (e) => { if (e.code === 'KeyC' && app.screen === 'game' && e.target.tagName !== 'INPUT') switchView(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyR' && !e.repeat && app.screen === 'game' && e.target.tagName !== 'INPUT') resetCar(); });
 
-// R: put the car back in the middle of the road where it is, facing forward, stopped. Lap progress is kept.
+// R in a solo time trial restarts the whole run: back to the start line, timer and laps from zero.
+// In a party the race is shared, so R only puts the car back in the middle of the road where it is.
 function resetCar() {
+  if (race && race.solo) { startSoloRace(); return; }
   const me = race && race.myCar;
   if (!me || race.spectator || race.finished || race.clock < 0) return;
   const p = race.track.pointAt(me.s);
