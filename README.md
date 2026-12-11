@@ -4,8 +4,12 @@ A 3D low-poly party racing game you play in the browser with friends. Make a par
 code or the invite link, pick a track, and race with a chase camera behind your car. Works on computers and phones
 (Safari, Chrome, Firefox, Edge).
 
-- **8 tracks**: Sunny Meadow, Pine Twister (hills), Neon City (night highway on stilts), Desert Eight (figure-eight
-  with a bridge), Frosty Lake (ice), Candy Canyon, Volcano Ridge (steep climbs, lava), Tropical Bay (island coast)
+- **17 tracks in two seasons**:
+  - **Season 1**: Sunny Meadow, Pine Twister (hills), Neon City (night highway on stilts), Desert Eight (figure-eight
+    with a bridge), Frosty Lake (ice), Candy Canyon, Volcano Ridge (steep climbs, lava), Tropical Bay (island coast)
+  - **Season 2**: longer tracks with loop-the-loops, corkscrews, jumps over gaps, boost pads, tunnels, water splashes,
+    ice and sand patches and narrow ridges: Sunset Speedway, Glacier Pass, Neon Overdrive, Cloudtop Spiral,
+    Canyon Rush, Harbor Docks, Autumn Ridge, Lava Core, Jungle Temple
 - **2 modes**: 🏁 Straight Race (pure driving) or 🎉 Fun Mode (item boxes: rocket boost, bomb, oil slick, shield, zap)
 - **1–5 laps**, up to **8 racers** per party
 - **⏱ Solo time trial**: pick a track, see its top 5 times **this week** (resets Monday 00:00 UTC) and **all time**,

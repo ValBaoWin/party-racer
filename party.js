@@ -154,7 +154,7 @@ export class PartyRoom {
 
     if (t === 's') {
       p.tp = num(m.tp, p.tp);
-      this.broadcast({ t: 's', id: p.id, x: num(m.x), y: num(m.y), a: num(m.a), vx: num(m.vx), vy: num(m.vy), tp: num(m.tp), f: Math.trunc(num(m.f)) }, p);
+      this.broadcast({ t: 's', id: p.id, x: num(m.x), y: num(m.y), a: num(m.a), vx: num(m.vx), vy: num(m.vy), tp: num(m.tp), z: m.z == null ? undefined : num(m.z), f: Math.trunc(num(m.f)) }, p);
     } else if (t === 'pickup') {
       const bid = Math.trunc(num(m.bid, -1));
       const valid = bid >= 0 && bid < this.boxes.length;

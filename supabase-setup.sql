@@ -8,11 +8,17 @@
 
 create table if not exists public.times (
   id bigint generated always as identity primary key,
-  track text not null check (track in ('meadow', 'forest', 'neon', 'desert', 'frost', 'candy', 'volcano', 'bay')),
+  track text not null check (track in ('meadow', 'forest', 'neon', 'desert', 'frost', 'candy', 'volcano', 'bay',
+    'speedway', 'glacier', 'overdrive', 'cloudtop', 'canyon', 'harbor', 'autumn', 'lavacore', 'jungle')),
   name text not null check (char_length(name) between 1 and 16),
   time real not null check (time > 20 and time < 3600),
   created_at timestamptz not null default now()
 );
+
+-- Tables made before Season 2 have the old 8-track list: replace it with the full one.
+alter table public.times drop constraint if exists times_track_check;
+alter table public.times add constraint times_track_check check (track in ('meadow', 'forest', 'neon', 'desert', 'frost', 'candy', 'volcano', 'bay',
+  'speedway', 'glacier', 'overdrive', 'cloudtop', 'canyon', 'harbor', 'autumn', 'lavacore', 'jungle'));
 
 create index if not exists times_track_time on public.times (track, time);
 

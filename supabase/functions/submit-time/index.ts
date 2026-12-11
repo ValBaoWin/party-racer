@@ -11,7 +11,11 @@ import { cleanName, nameProblem } from '../../../names.js';
 const LAPS = 3;
 const TOP_N = 5;
 // Fastest believable 3-lap time per track, in seconds: 75% of driving the center line at top speed.
-const FASTEST = { meadow: 33, forest: 45, neon: 53, desert: 48, frost: 53, candy: 59, volcano: 62, bay: 46 };
+const FASTEST = {
+  meadow: 33, forest: 45, neon: 53, desert: 48, frost: 53, candy: 59, volcano: 62, bay: 46,
+  // season 2
+  speedway: 63, glacier: 88, overdrive: 82, cloudtop: 59, canyon: 67, harbor: 54, autumn: 59, lavacore: 69, jungle: 66,
+};
 const SLOWEST = 3600;
 const PER_MINUTE = 6; // submissions per IP per minute (best effort, per function instance)
 

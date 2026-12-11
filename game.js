@@ -1,5 +1,5 @@
-import * as R from './render3d.js';
-import { PartyRoom } from './party.js';
+import * as R from './render3d.js?v=s2';
+import { PartyRoom } from './party.js?v=s2';
 import * as Board from './leaderboard.js';
 import { nameProblem, cleanName } from './names.js';
 
@@ -452,9 +452,20 @@ function initHome() {
 
 // ------------------------------------------------------------------ lobby screen
 
+// Track cards grouped into Season 1 and Season 2.
+function seasonCards(container, makeCard) {
+  [...new Set(MAPS.map((m) => m.season || 1))].forEach((season) => {
+    const h = document.createElement('div');
+    h.className = 'season-title';
+    h.textContent = `Season ${season}`;
+    container.appendChild(h);
+    MAPS.filter((m) => (m.season || 1) === season).forEach(makeCard);
+  });
+}
+
 function initLobby() {
   const mapsEl = $('#maps');
-  MAPS.forEach((map) => {
+  seasonCards(mapsEl, (map) => {
     const card = document.createElement('button');
     card.className = 'map-card';
     card.dataset.map = map.id;
@@ -551,17 +562,17 @@ function loadGhost(track) {
   try { return JSON.parse(localStorage.getItem(`pr_ghost_${track}`)); } catch (e) { return null; }
 }
 // Keeps the fastest run per track; returns true when this run became the ghost.
-function saveGhost(track, time, samples) {
+function saveGhost(track, time, samples, air) {
   const old = loadGhost(track);
   if (old && old.time <= time) return false;
-  try { localStorage.setItem(`pr_ghost_${track}`, JSON.stringify({ time, body: profile.body, samples })); } catch (e) { return false; }
+  try { localStorage.setItem(`pr_ghost_${track}`, JSON.stringify({ time, body: profile.body, samples, air })); } catch (e) { return false; }
   return true;
 }
 const ghostEnabled = () => localStorage.getItem('pr_ghost_on') !== '0';
 
 function initSolo() {
   const mapsEl = $('#solo-maps');
-  MAPS.forEach((map) => {
+  seasonCards(mapsEl, (map) => {
     const card = document.createElement('button');
     card.className = 'map-card';
     card.dataset.map = map.id;
@@ -674,7 +685,7 @@ function startSoloRace() {
   app.room = { code: 'SOLO', hostId: 'solo', state: 'racing', settings: {}, players: [{ id: 'solo', name, color: profile.color, body: profile.body }] };
   startRace({ map: solo.map, mode: 'race', laps: SOLO_LAPS, grid: ['solo'] }, 4000);
   solo.ranks = { week: -1, all: -1 };
-  Object.assign(race, { solo: true, boards: solo.lists, recording: [], nextSample: 0, ghost: null, ghostPose: null });
+  Object.assign(race, { solo: true, boards: solo.lists, recording: [], recAir: {}, nextSample: 0, ghost: null, ghostPose: null });
   const ghost = ghostEnabled() && loadGhost(solo.map);
   if (ghost && ghost.samples && ghost.samples.length >= 8) {
     race.ghost = ghost;
@@ -687,15 +698,16 @@ function updateSolo() {
   const me = race.myCar;
   if (!race.finished && race.clock >= 0) {
     while (race.clock >= race.nextSample) {
+      if (me.z != null) race.recAir[race.recording.length / 4] = Math.round(me.z); // height while flying off a jump
       race.recording.push(Math.round(me.x), Math.round(me.y), Math.round(me.a * 1000) / 1000, Math.round(me.tp));
       race.nextSample += GHOST_STEP;
     }
   }
-  race.ghostPose = race.ghost ? ghostPose(race.ghost.samples, Math.max(0, race.clock)) : null;
+  race.ghostPose = race.ghost ? ghostPose(race.ghost.samples, Math.max(0, race.clock), race.ghost.air) : null;
 }
 
 // Ghost samples are [x, y, angle, progress] every GHOST_STEP seconds.
-function ghostPose(S, t) {
+function ghostPose(S, t, air) {
   const f = t / GHOST_STEP, i = Math.floor(f);
   if (i >= S.length / 4 - 1) return null; // the ghost has finished
   const k = f - i, a = i * 4, b = a + 4, L = race.track.length;
@@ -705,6 +717,7 @@ function ghostPose(S, t) {
     y: S[a + 1] + (S[b + 1] - S[a + 1]) * k,
     a: S[a + 2] + angleDiff(S[b + 2], S[a + 2]) * k,
     s: ((tp % L) + L) % L,
+    z: air && air[i] != null && air[i + 1] != null ? air[i] + (air[i + 1] - air[i]) * k : null,
     speed: Math.hypot(S[b] - S[a], S[b + 1] - S[a + 1]) / GHOST_STEP,
   };
 }
@@ -740,10 +753,10 @@ function updateSoloHud(me) {
   }
 }
 
-async function finishSolo(time, recording) {
+async function finishSolo(time, recording, air) {
   const track = solo.map, name = profile.name, thisRace = race;
   const newBest = Board.savePersonalBest(track, time);
-  const newGhost = Boolean(recording && recording.length >= 8 && saveGhost(track, time, recording));
+  const newGhost = Boolean(recording && recording.length >= 8 && saveGhost(track, time, recording, air));
   let lists = solo.lists, error = null;
   const ranks = { week: -1, all: -1 };
   try {
@@ -938,11 +951,15 @@ function leaveRaceView() {
 
 function stepCar(car, dt, ctl) {
   const tr = race.track;
-  const grip = race.map.grip;
   const cos = Math.cos(car.a), sin = Math.sin(car.a);
   let vf = car.vx * cos + car.vy * sin;
   let vr = -car.vx * sin + car.vy * cos;
   const prevAngle = car.a;
+  const air = car.z != null;
+  const sec = tr.special[car.hint ?? 0] >= 0 ? tr.sections[tr.special[car.hint ?? 0]] : null;
+  const onRails = !air && sec && sec.type !== 'gap'; // loops and corkscrews steer for you
+  const surface = air ? 0 : tr.surf[car.hint ?? 0];
+  const grip = race.map.grip * (surface === 3 ? 0.3 : 1);
   if (car.boost > 0) car.boost -= dt;
   if (car.shield > 0) car.shield -= dt;
 
@@ -951,9 +968,12 @@ function stepCar(car, dt, ctl) {
     car.a += 10 * dt;
     vf *= Math.exp(-2.2 * dt);
     vr *= Math.exp(-2.2 * dt);
+  } else if (air) {
+    vf -= vf * 0.05 * dt; // flying: no grip to steer or accelerate with
   } else {
     const boosting = car.boost > 0;
-    const top = (car.offroad ? PHYS.offroadMax : PHYS.maxSpeed) * (boosting ? 1.5 : 1);
+    const surfaceMax = surface === 1 ? 330 : surface === 2 ? 290 : Infinity;
+    const top = Math.min(car.offroad ? PHYS.offroadMax : PHYS.maxSpeed, surfaceMax) * (boosting ? 1.5 : 1);
     // gas/brake are 0..1: keys give 1, the touch joystick gives anything in between
     const gas = ctl.up ? 1 : Math.max(0, ctl.throttle || 0), brake = ctl.down ? 1 : Math.max(0, -(ctl.throttle || 0));
     const thrust = gas * PHYS.accel * (boosting ? 1.8 : 1) * (vf < 0 ? 2 : 1) + (boosting ? 350 : 0);
@@ -965,10 +985,13 @@ function stepCar(car, dt, ctl) {
     const steer = (ctl.right ? 1 : 0) - (ctl.left ? 1 : 0) || ctl.steer || 0;
     const authority = Math.min(1, Math.abs(vf) / 110) * (vf >= 0 ? 1 : -1);
     const highSpeedDamp = 1 - 0.3 * Math.min(1, Math.abs(vf) / PHYS.maxSpeed);
-    car.a += steer * PHYS.turn * highSpeedDamp * authority * dt;
+    if (onRails) {
+      car.a += angleDiff(tr.pointAt(car.s).angle, car.a) * Math.min(1, 10 * dt);
+      if (vf > -20) vf = Math.max(vf, LOOP_MIN_SPEED);
+    } else car.a += steer * PHYS.turn * highSpeedDamp * authority * dt;
   }
   // hills: slower going up, faster coming down
-  vf -= 650 * tr.slopeAt(car.s) * Math.cos(car.a - tr.pointAt(car.s).angle) * dt;
+  if (!air && !onRails) vf -= 650 * tr.slopeAt(car.s) * Math.cos(car.a - tr.pointAt(car.s).angle) * dt;
 
   // World velocity, rotated part of the way toward the new heading (less on ice = slides).
   let vx = cos * vf - sin * vr, vy = sin * vf + cos * vr;
@@ -985,7 +1008,7 @@ function stepCar(car, dt, ctl) {
   car.y += car.vy * dt;
 
   const near = ownBranchNearest(car);
-  const limit = tr.width / 2 + tr.runoff - CAR_R + 4;
+  const limit = tr.half[near.i] + tr.runoffAt[near.i] - CAR_R + 4;
   if (near.d > limit) {
     const nx = (car.x - near.px) / near.d, ny = (car.y - near.py) / near.d;
     car.x = near.px + nx * limit;
@@ -997,7 +1020,63 @@ function stepCar(car, dt, ctl) {
       if (vn > 150) { race.shake = Math.min(8, vn / 40); Sound.thud(); }
     }
   }
-  car.offroad = near.d > tr.width / 2 + 10;
+  car.offroad = near.d > tr.half[near.i] + 10;
+}
+
+// Boost pads, jumps and loop entries, after the car has moved from prevS to car.s.
+const GRAVITY = 700, LOOP_MIN_SPEED = 230, LOOP_ENTRY_SPEED = 170;
+function trackFeatures(car, prevS, dt, isMe) {
+  const tr = race.track, L = tr.length;
+  const passed = (at) => { const a = tr.wrap(at - prevS), b = tr.wrap(car.s - prevS); return b < L / 2 && a > 0 && a <= b; };
+  const fwdSpeed = car.vx * Math.cos(car.a) + car.vy * Math.sin(car.a);
+  for (const b of tr.boosts) {
+    if (car.z == null && passed(b) && car.spin <= 0) {
+      car.boost = Math.max(car.boost, 1.2);
+      if (isMe) Sound.noise(0.5, 0.2, 1800);
+    }
+  }
+  for (const sec of tr.sections) {
+    if (sec.type === 'gap') {
+      if (car.z == null && passed(sec.s0)) { // off the lip
+        let v = Math.hypot(car.vx, car.vy);
+        if (v > 600) { car.vx *= 600 / v; car.vy *= 600 / v; v = 600; }
+        car.z = tr.heightAt(sec.s0);
+        car.vz = Math.max(60, 0.55 * Math.max(0, fwdSpeed));
+      }
+    } else if (sec.type === 'loop' && car.z == null && passed(sec.s0) && fwdSpeed < LOOP_ENTRY_SPEED) {
+      // not enough speed to get round: roll back out
+      const back = tr.pointAt(sec.s0 - 40);
+      car.x = back.x + (car.x - tr.pointAt(car.s).x); car.y = back.y + (car.y - tr.pointAt(car.s).y);
+      car.vx = -Math.cos(car.a) * 120; car.vy = -Math.sin(car.a) * 120;
+      car.tp -= tr.wrap(car.s - (sec.s0 - 40));
+      car.s = tr.wrap(sec.s0 - 40);
+      if (isMe) toast('Too slow for the loop! Get a run-up');
+    }
+  }
+  if (car.z == null) {
+    const at = tr.sectionAt(car.s);
+    if (at && at.sec.type === 'gap') { car.z = tr.heightAt(car.s); car.vz = 0; } // rolled into the gap
+    return;
+  }
+  car.vz -= GRAVITY * dt;
+  car.z += car.vz * dt;
+  const at = tr.sectionAt(car.s);
+  const ground = tr.heightAt(car.s);
+  const landed = (!at || at.sec.type !== 'gap') && car.z <= ground;
+  if (landed && car.z > ground - 30) {
+    if (isMe && car.vz < -250) { race.shake = Math.min(8, -car.vz / 60); Sound.thud(); }
+    car.z = null; car.vz = 0;
+  } else if (landed || car.z < ground - 120) { // fell in (or hit the far cliff): back on the road just past the gap
+    const gap = at && at.sec.type === 'gap' ? at.sec : tr.sections.filter((x) => x.type === 'gap')
+      .reduce((best, x) => (tr.wrap(car.s - x.s0) < tr.wrap(car.s - best.s0) ? x : best));
+    let s = tr.wrap(gap.s0 + gap.len + 120);
+    if (tr.wrap(s - car.s) > L / 2) s = car.s; // already past that spot: put it back right here
+    const p = tr.pointAt(s);
+    car.tp += tr.wrap(s - car.s);
+    Object.assign(car, { x: p.x, y: p.y, a: p.angle, vx: Math.cos(p.angle) * 120, vy: Math.sin(p.angle) * 120, s, z: null, vz: 0, spin: 0 });
+    car.hint = tr.nearest(p.x, p.y).i;
+    if (isMe) { toast('Missed the jump!'); Sound.thud(); }
+  }
 }
 
 // Searches only near the car's last spot, so on a bridge you stay on the bridge.
@@ -1087,8 +1166,10 @@ function updateRace(dt, now) {
     race.acc += dt;
     let steps = 0;
     while (race.acc >= STEP && steps < 12) {
+      const prevS = me.s;
       stepCar(me, STEP, ctl);
       updateProgress(me);
+      trackFeatures(me, prevS, STEP, true);
       collideCars(me);
       race.acc -= STEP;
       steps++;
@@ -1120,9 +1201,9 @@ function checkLaps(me) {
     Net.send({ t: 'finish', time: race.clock });
     banner('FINISH!', 2000);
     if (race.solo) {
-      const t = race.clock, rec = race.recording;
+      const t = race.clock, rec = race.recording, air = race.recAir;
       rec.push(Math.round(me.x), Math.round(me.y), Math.round(me.a * 1000) / 1000, Math.round(me.tp));
-      setTimeout(() => finishSolo(t, rec), 1300);
+      setTimeout(() => finishSolo(t, rec, air), 1300);
     }
     Sound.tone(523, 0.15); setTimeout(() => Sound.tone(659, 0.15), 150); setTimeout(() => Sound.tone(784, 0.4), 300);
     return;
@@ -1165,7 +1246,7 @@ function sendState(me, dt) {
   race.sendTimer = 0;
   Net.send({
     t: 's', x: r1(me.x), y: r1(me.y), a: Math.round(me.a * 1000) / 1000,
-    vx: r1(me.vx), vy: r1(me.vy), tp: r1(me.tp),
+    vx: r1(me.vx), vy: r1(me.vy), tp: r1(me.tp), z: me.z == null ? undefined : r1(me.z),
     f: (me.boost > 0 ? 1 : 0) | (me.shield > 0 ? 2 : 0) | (me.spin > 0 ? 4 : 0) | (me.offroad ? 8 : 0),
   });
 }
@@ -1179,6 +1260,7 @@ function updateRemote(c, dt, now) {
   if (Math.hypot(px - c.x, py - c.y) > 400) { c.x = px; c.y = py; c.a = t.a; }
   else { c.x += (px - c.x) * k; c.y += (py - c.y) * k; c.a += angleDiff(t.a, c.a) * k; }
   c.vx = t.vx; c.vy = t.vy; c.tp = t.tp;
+  c.z = t.z == null ? null : t.z;
   c.boost = t.f & 1 ? 1 : 0;
   c.shield = t.f & 2 ? 1 : 0;
   c.spin = t.f & 4 ? 1 : 0;
@@ -1505,4 +1587,4 @@ muteBtn.onclick = () => {
 requestAnimationFrame(frame);
 
 // handy for debugging from the console
-window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, ghostPose, ghostTimeAt, stepCar, updateProgress, angleDiff, STEP, R };
+window.__pr = { app, keys, get race() { return race; }, startRace, finishSolo, ghostPose, ghostTimeAt, stepCar, updateProgress, trackFeatures, angleDiff, STEP, R };
