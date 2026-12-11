@@ -197,6 +197,34 @@ const PEER_PREFIX = 'partyracer-v2-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const deliver = (m) => { const handler = handlers[m.t]; if (handler) handler(m); };
 
+// Connection helpers: STUN finds a direct route; TURN relays the traffic when there isn't one.
+// Fetched once per visit; if the relay service can't be reached in 4 s, play continues without it.
+// Relay (TURN) servers from Metered (free 500 MB/month plan, app "partyracer"). The key only fetches relay
+// logins and is meant to be used from the browser.
+const TURN_CREDENTIALS_URL = 'https://partyracer.metered.live/api/v1/turn/credentials?apiKey=7cf6c9424b88c63ecae87e97998c7e1f6cf6';
+const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+let iceServers = null;
+async function getIceServers() {
+  if (iceServers) return iceServers;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch(TURN_CREDENTIALS_URL, { signal: ctrl.signal });
+    clearTimeout(timer);
+    const list = await res.json();
+    if (!Array.isArray(list) || !list.length) throw new Error('no relay servers');
+    iceServers = [...STUN, ...list];
+  } catch (e) {
+    console.warn('relay servers unavailable, trying direct connections only', e);
+    return STUN; // not cached, so the next party tries the relay again
+  }
+  return iceServers;
+}
+const newPeer = async (id) => {
+  const config = { iceServers: await getIceServers() };
+  return id ? new Peer(id, { debug: 0, config }) : new Peer({ debug: 0, config });
+};
+
 const Net = {
   peer: null,
   conn: null,      // guest: connection to the host
@@ -210,11 +238,11 @@ const Net = {
     else if (this.conn && this.conn.open) this.conn.send(obj);
   },
 
-  host(profile) {
-    if (this.busy || this.peer) return;
+  async host(profile, retry = false) {
+    if ((this.busy && !retry) || this.peer) return;
     this.busy = true;
     const code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
-    const peer = new Peer(PEER_PREFIX + code, { debug: 0 });
+    const peer = await newPeer(PEER_PREFIX + code);
     peer.on('open', () => {
       this.busy = false;
       this.peer = peer;
@@ -226,7 +254,7 @@ const Net = {
     peer.on('connection', (conn) => this.acceptGuest(conn));
     peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); }); // keeps friends connected
     peer.on('error', (err) => {
-      if (err.type === 'unavailable-id' && !this.room) { peer.destroy(); this.busy = false; this.host(profile); return; }
+      if (err.type === 'unavailable-id' && !this.room) { peer.destroy(); this.host(profile, true); return; }
       if (!this.room) { this.busy = false; peer.destroy(); toast(networkError(err)); }
     });
   },
@@ -243,10 +271,10 @@ const Net = {
     conn.on('close', () => { if (player) this.room.removePlayer(player.id); });
   },
 
-  join(code, profile) {
+  async join(code, profile) {
     if (this.busy || this.peer) return;
     this.busy = true;
-    const peer = new Peer({ debug: 0 });
+    const peer = await newPeer();
     const fail = (msg) => { toast(msg); peer.destroy(); this.busy = false; };
     peer.on('open', () => {
       const conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
