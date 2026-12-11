@@ -5,7 +5,7 @@
 //   - the number of samples matches the time (the clock can't be faked without making the replay longer)
 //   - the car never goes faster than the game allows (top speed, more just after a boost pad)
 //   - the car stays inside the barriers
-//   - it actually drives all 3 laps, without skipping parts of the track
+//   - it actually drives all 3 laps (jumps across the track get no credit, as in the game)
 // Returns null when the run is fine, or a short reason it was refused.
 // The same file runs in the browser for testing and in the submit-time Edge Function.
 
@@ -16,7 +16,9 @@ const SPEED_OK = 565; // top speed plus slack for downhill runs and whole-number
 const BOOST_OK = 860; // boost pads allow 1.5x top speed for a moment
 const BOOST_WINDOW = 2.2; // seconds a boost (and slowing back down from it) can last
 const EDGE_SLACK = 25; // the barrier is at half + runoff - car radius; allow rounding
-const SKIP = 250; // the game itself gives no lap credit for a jump this big (updateProgress)
+// The game gives no lap credit for a jump of 250 or more in one physics step (updateProgress). A replay
+// sample spans several steps, so it also holds the car's own movement (up to ~45 at boost speed).
+const SKIP = 250 + 50;
 const WINDOW = 20; // speed is checked over 20 samples (1 s): samples are taken on screen frames, so each
                    // one can be a frame late, which makes single steps look faster than they were
 const JITTER = 0.06; // seconds of timing slack per window (a few screen frames)
@@ -54,7 +56,6 @@ export function checkRun(trackId, time, path) {
     if (!respawn) {
       if (near.d > tr.half[near.i] + tr.runoffAt[near.i] + EDGE_SLACK) return 'Car left the track';
       if (tr.boosts.some((b) => { const a = tr.wrap(b - s); return a <= Math.max(0, ds) + 40; })) boostUntil = t + BOOST_WINDOW;
-      if (Math.abs(ds) >= SKIP) return 'Part of the track was skipped';
     }
     steps.push(respawn ? 0 : Math.hypot(x - px, y - py));
     boosted.push(t <= boostUntil);
@@ -64,7 +65,9 @@ export function checkRun(trackId, time, path) {
       for (let j = k - WINDOW + 1; j <= k; j++) { dist += steps[j]; boost = boost || boosted[j]; }
       if (dist > (boost ? BOOST_OK : SPEED_OK) * (WINDOW * STEP + JITTER) + 4) return 'Car went faster than possible';
     }
-    progress += ds;
+    // A jump this big (on the grass at a tight corner the closest road point can flip to another part of
+    // the track) gets no lap credit, exactly like the game, so it can't help: the laps still have to be driven.
+    if (respawn || Math.abs(ds) < SKIP) progress += ds;
     s = near.s;
     hint = near.i;
   }
