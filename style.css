@@ -287,7 +287,14 @@ input:focus { border-color: var(--accent); }
 .body-btn:hover { background: rgba(0,0,0,0.4); }
 .body-btn.sel { border-color: #fff; background: rgba(255,255,255,0.14); }
 .bodies.small .body-btn { font-size: 12px; padding: 5px 9px; }
-.car-info { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.3em; }
+.car-info { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.car-info .stats { display: grid; gap: 4px; max-width: 320px; }
+.car-info .stat { display: grid; grid-template-columns: 86px 1fr; align-items: center; gap: 8px; }
+.car-info .stat-lbl { font-weight: 700; }
+.car-info .stat-bar { height: 8px; border-radius: 999px; background: rgba(0,0,0,0.35); overflow: hidden; }
+.car-info .stat-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--go)); transition: width 0.25s ease; }
+.car-info .car-note { margin-top: 6px; }
+.bodies.small + .car-info .stat { grid-template-columns: 78px 1fr; }
 .solo-car { display: flex; align-items: center; gap: 10px; }
 #solo-car-preview { width: 150px; height: 70px; flex: none; }
 .solo-car-pick { flex: 1; min-width: 0; }

@@ -29,6 +29,22 @@ const CAR_INFO = {
   buggy: 'Barely slows on grass. Turns sharpest. Lower top speed.',
   truck: 'Heaviest: wins bumps. Good on grass and ice. Slow off the line.',
 };
+// Stat bars under the car picker: each bar fills from the worst car (short) to the best car (full).
+const CAR_BARS = [
+  ['Speed', (c) => c.speed],
+  ['Acceleration', (c) => c.accel],
+  ['Handling', (c) => c.turn * c.grip],
+  ['Grass', (c) => c.grass],
+  ['Weight', (c) => c.mass],
+];
+function carBars(body) {
+  const all = Object.values(CARS), c = carStats(body);
+  return CAR_BARS.map(([label, stat]) => {
+    const vals = all.map(stat), lo = Math.min(...vals), hi = Math.max(...vals);
+    const fill = Math.round(20 + 80 * (hi > lo ? (stat(c) - lo) / (hi - lo) : 1));
+    return `<div class="stat"><span class="stat-lbl">${label}</span><span class="stat-bar"><span style="width:${fill}%"></span></span></div>`;
+  }).join('');
+}
 const BOMB_FLIGHT = 0.75;
 const BOMB_RADIUS = 115;
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -62,7 +78,11 @@ function addCarPicker(container, canvas) {
 function refreshCarPickers() {
   for (const { container, info, preview } of carPickers) {
     [...container.children].forEach((b) => b.classList.toggle('sel', b.dataset.body === profile.body));
-    info.textContent = CAR_INFO[profile.body] || '';
+    const fresh = document.createElement('div');
+    fresh.innerHTML = carBars(profile.body);
+    if (!info.firstChild) info.innerHTML = `<div class="stats">${fresh.innerHTML}</div><div class="car-note"></div>`;
+    else info.querySelectorAll('.stat-bar span').forEach((bar, i) => { bar.style.width = fresh.querySelectorAll('.stat-bar span')[i].style.width; }); // slide to the new car
+    info.querySelector('.car-note').textContent = CAR_INFO[profile.body] || '';
     preview.set(profile.color, profile.body);
   }
 }
