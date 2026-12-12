@@ -3,7 +3,7 @@
 import { cleanName, isOffensive } from './names.js?v=s8';
 
 const MAX_PLAYERS = 8;
-const MODES = ['race', 'fun'];
+const MODES = ['race', 'fun', 'elim'];
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const BODIES = ['racer', 'muscle', 'buggy', 'formula', 'truck'];
 
@@ -34,6 +34,11 @@ export class PartyRoom {
     this.raceId = 0;
     this.endTimer = null;
     this.race = null;
+    // Elimination: the racers knocked out so far (first out first), the next lap that knocks one out, the lap length
+    this.out = [];
+    this.elimLap = 1;
+    this.elimDone = false;
+    this.lapLength = 0;
     this.nextId = 0;
   }
 
@@ -104,7 +109,14 @@ export class PartyRoom {
     this.hazards.clear();
     this.finishOrder = [];
     clearTimeout(this.endTimer);
-    this.race = { map: s.map, mode: s.mode, laps: s.laps, grid: this.racers };
+    // Elimination lasts one lap per racer after the first: each lap knocks one out, until one is left.
+    // (Alone, it is a normal race.)
+    const elim = s.mode === 'elim' && this.racers.length > 1;
+    this.out = [];
+    this.elimLap = 1;
+    this.elimDone = false;
+    this.lapLength = elim ? getTrack(map).length : 0;
+    this.race = { map: s.map, mode: s.mode, laps: elim ? this.racers.length - 1 : s.laps, grid: this.racers };
     this.broadcast({ t: 'start', ...this.race, delay: 4000 });
     this.broadcastRoom();
   }
@@ -114,6 +126,14 @@ export class PartyRoom {
     clearTimeout(this.endTimer);
     this.state = 'results';
     const entry = (p) => ({ id: p.id, name: p.name, color: p.color, time: p.time });
+    if (this.lapLength) {
+      // winner, then the racers knocked out, last out first (each with the lap they went out on)
+      const alive = this.alive().map((p) => ({ ...entry(p), time: null, win: true }));
+      const out = this.out.map((o) => this.players.get(o.id) && { ...entry(this.players.get(o.id)), time: null, elim: o.lap }).filter(Boolean).reverse();
+      this.broadcast({ t: 'results', order: [...alive, ...out] });
+      this.broadcastRoom();
+      return;
+    }
     const order = this.finishOrder.map((id) => this.players.get(id)).filter(Boolean).map(entry);
     const rest = this.racers.filter((id) => this.players.has(id) && !this.finishOrder.includes(id))
       .map((id) => this.players.get(id)).sort((a, b) => b.tp - a.tp);
@@ -122,8 +142,39 @@ export class PartyRoom {
     this.broadcastRoom();
   }
 
+  // Elimination: racers still in, and whether the lap knocks someone out yet.
+  alive() {
+    return this.racers.filter((id) => this.players.has(id) && !this.out.some((o) => o.id === id)).map((id) => this.players.get(id));
+  }
+
+  checkElim() {
+    if (this.state !== 'racing' || !this.lapLength || this.elimDone) return;
+    let alive = this.alive();
+    while (alive.length > 1) {
+      // once everyone but one has finished this lap, the one still on it is out
+      const line = this.elimLap * this.lapLength;
+      if (alive.filter((p) => p.tp >= line).length < alive.length - 1) break;
+      const loser = alive.reduce((a, b) => (b.tp < a.tp ? b : a));
+      this.out.push({ id: loser.id, lap: this.elimLap });
+      this.broadcast({ t: 'out', id: loser.id, place: alive.length, lap: this.elimLap });
+      this.elimLap++;
+      alive = this.alive();
+    }
+    if (alive.length <= 1) {
+      this.elimDone = true; // the end is scheduled once (position updates keep coming)
+      const raceId = this.raceId;
+      if (alive[0] && !alive[0].finished) {
+        alive[0].finished = true;
+        this.broadcast({ t: 'finished', id: alive[0].id, place: 1, time: null });
+      }
+      clearTimeout(this.endTimer);
+      this.endTimer = setTimeout(() => this.endRace(raceId), 3000);
+    }
+  }
+
   checkEnd() {
     if (this.state !== 'racing') return;
+    if (this.lapLength) { this.checkElim(); return; }
     const active = this.racers.filter((id) => this.players.has(id));
     if (!active.length || active.every((id) => this.players.get(id).finished)) {
       const raceId = this.raceId;
@@ -154,6 +205,7 @@ export class PartyRoom {
 
     if (t === 's') {
       p.tp = num(m.tp, p.tp);
+      if (this.lapLength) this.checkElim();
       this.broadcast({ t: 's', id: p.id, x: num(m.x), y: num(m.y), a: num(m.a), vx: num(m.vx), vy: num(m.vy), tp: num(m.tp), z: m.z == null ? undefined : num(m.z), f: Math.trunc(num(m.f)) }, p);
     } else if (t === 'pickup') {
       const bid = Math.trunc(num(m.bid, -1));
@@ -190,7 +242,7 @@ export class PartyRoom {
       const hid = Math.trunc(num(m.hid, -1));
       if (this.hazards.delete(hid)) this.broadcast({ t: 'gone', hid });
     } else if (t === 'finish') {
-      if (p.finished || !this.racers.includes(p.id)) return;
+      if (p.finished || !this.racers.includes(p.id) || this.lapLength) return; // elimination has no finish line
       p.finished = true;
       p.time = Math.round(num(m.time) * 1000) / 1000;
       this.finishOrder.push(p.id);

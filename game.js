@@ -1,5 +1,5 @@
 import * as R from './render3d.js?v=s2';
-import { PartyRoom } from './party.js?v=s8';
+import { PartyRoom } from './party.js?v=s10';
 import * as Board from './leaderboard.js?v=s7';
 import { nameProblem, cleanName } from './names.js?v=s8';
 
@@ -16,6 +16,7 @@ const ITEMS = {
 const MODE_DESC = {
   race: 'Pure driving. No items, no excuses.',
   fun: 'Grab ? boxes for boosts, bombs, oil slicks, shields and zaps.',
+  elim: 'Last place at the end of every lap is out. Last car standing wins. No items.',
 };
 const PHYS = { accel: 430, brake: 820, maxSpeed: 520, offroadMax: 210, reverse: 160, turn: 3.0, latGrip: 9 };
 const STEP = 1 / 120;
@@ -568,6 +569,8 @@ function renderLobby() {
   document.querySelectorAll('.map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === s.map));
   document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('sel', b.dataset.mode === s.mode));
   document.querySelectorAll('#laps button').forEach((b) => b.classList.toggle('sel', +b.dataset.laps === s.laps));
+  $('#laps').classList.toggle('off', s.mode === 'elim'); // elimination: one lap per racer
+  $('#laps-note').classList.toggle('hidden', s.mode !== 'elim');
   $('#mode-desc').textContent = MODE_DESC[s.mode];
   $('.settings').classList.toggle('locked', !isHost);
   $('#host-note').textContent = isHost ? '(you pick)' : '(host picks)';
@@ -1158,7 +1161,7 @@ function startRace(info, delay) {
     boxes: info.mode === 'fun' ? track.boxes.map((b, i) => ({ ...b, on: info.boxes ? !!info.boxes[i] : true })) : [],
     hazards: new Map(), bombs: [],
     item: null, rolling: 0, awaitingItem: false,
-    places: new Map(), finished: false, finishTime: null,
+    places: new Map(), finished: false, finishTime: null, out: 0, // out: racers knocked out (elimination)
     lapShown: 1, countdownShown: null, zapFlash: 0, shake: 0, endsAt: null,
     leader: () => rankedCars()[0],
   };
@@ -1179,6 +1182,7 @@ function startRace(info, delay) {
   $('#hud-target').classList.add('hidden');
   $('#hud-ghost').classList.add('hidden');
   $('#res-tabs').classList.add('hidden');
+  $('#spectate').textContent = 'Race in progress, you\'re spectating. You\'ll join the next race.';
   $('#spectate').classList.toggle('hidden', !race.spectator);
   $('#hud-item').classList.toggle('hidden', race.mode !== 'fun' || race.spectator);
   $('#touch .t-item').classList.toggle('hidden', race.mode !== 'fun'); // items only exist in Fun mode
@@ -1463,7 +1467,8 @@ function updateRace(dt, now) {
 function checkLaps(me) {
   const L = race.track.length;
   if (race.finished) return;
-  if (me.tp >= race.laps * L) {
+  const elim = race.mode === 'elim' && race.cars.size + race.out > 1;
+  if (me.tp >= race.laps * L && !elim) {
     race.finished = true;
     race.finishTime = race.clock;
     race.item = null;
@@ -1478,9 +1483,9 @@ function checkLaps(me) {
     return;
   }
   const lap = Math.floor(me.tp / L) + 1;
-  if (lap > race.lapShown) {
+  if (lap > race.lapShown && (!elim || lap <= race.laps)) {
     race.lapShown = lap;
-    banner(lap === race.laps ? 'FINAL LAP!' : `LAP ${lap}`, 1600);
+    banner(elim ? (lap === race.laps ? 'FINAL DUEL!' : `LAP ${lap} · ${race.cars.size} LEFT`) : lap === race.laps ? 'FINAL LAP!' : `LAP ${lap}`, 1600);
     Sound.tone(880, 0.12, 'square', 0.1);
     setTimeout(() => Sound.tone(1175, 0.2, 'square', 0.1), 120);
   }
@@ -1633,7 +1638,12 @@ function updateHud() {
   slot.style.opacity = race.item || race.rolling > 0 ? 1 : 0.45;
 
   const endsIn = $('#ends-in');
-  if (race.endsAt && !race.finished) {
+  if (race.mode === 'elim' && race.cars.size > 1 && race.clock >= 0) {
+    const last = me && !race.spectator && !race.finished && ranked[ranked.length - 1] === me;
+    endsIn.textContent = last ? '⚠ You\'re last! Pass someone before the line' : `${ranked.length} left · last place each lap is out`;
+    endsIn.classList.toggle('danger', last);
+    endsIn.classList.remove('hidden');
+  } else if (race.endsAt && !race.finished) {
     const secs = Math.max(0, Math.ceil((race.endsAt - performance.now()) / 1000));
     endsIn.textContent = `Race ends in ${secs}s`;
     endsIn.classList.remove('hidden');
@@ -1695,15 +1705,17 @@ function showResults(order) {
   order.forEach((p, i) => {
     const li = document.createElement('li');
     li.style.animationDelay = `${i * 0.08}s`;
-    const medal = p.time == null ? '–' : ['🥇', '🥈', '🥉'][i] || ordinal(i + 1);
-    li.innerHTML = `<span class="medal">${medal}</span><span class="dot" style="width:14px;height:14px;border-radius:50%;background:${safeColor(p.color)}"></span><span class="nm"></span><span class="t">${fmtTime(p.time)}</span>`;
+    const placed = p.time != null || p.win || p.elim != null; // elimination results have places but no times
+    const medal = placed ? ['🥇', '🥈', '🥉'][i] || ordinal(i + 1) : '–';
+    const right = p.win ? 'Winner 🏆' : p.elim != null ? `Out on lap ${Math.trunc(p.elim)}` : fmtTime(p.time);
+    li.innerHTML = `<span class="medal">${medal}</span><span class="dot" style="width:14px;height:14px;border-radius:50%;background:${safeColor(p.color)}"></span><span class="nm"></span><span class="t">${right}</span>`;
     li.querySelector('.nm').textContent = p.name + (p.id === app.me ? ' (you)' : '');
     list.appendChild(li);
   });
   updateResultsButtons();
   $('#results').classList.remove('hidden');
   $('#touch').classList.add('hidden');
-  if (order[0] && order[0].id === app.me && order[0].time != null) {
+  if (order[0] && order[0].id === app.me && (order[0].time != null || order[0].win)) {
     Sound.tone(784, 0.15); setTimeout(() => Sound.tone(988, 0.15), 160); setTimeout(() => Sound.tone(1318, 0.5), 320);
   }
 }
@@ -1727,6 +1739,7 @@ function cleanPlayer(p) {
   return {
     ...p, id: String(p.id), name: name && !nameProblem(name) ? name : 'Racer', color: safeColor(p.color),
     body: R.BODIES.some((b) => b.id === p.body) ? p.body : 'racer', time: Number.isFinite(p.time) ? p.time : null,
+    win: p.win === true, elim: Number.isFinite(p.elim) ? p.elim : null,
   };
 }
 function cleanRoom(room) {
@@ -1812,11 +1825,33 @@ const handlers = {
   finished(m) {
     if (!race) return;
     race.places.set(m.id, m.place);
-    if (m.id === app.me) banner(`${ordinal(m.place)} PLACE!`, 3500);
-    else {
+    if (m.id === app.me) {
+      if (race.mode === 'elim' && m.place === 1) { race.finished = true; race.finishTime = race.clock; }
+      banner(race.mode === 'elim' && m.place === 1 ? 'LAST ONE STANDING! 🏆' : `${ordinal(m.place)} PLACE!`, 3500);
+    } else {
       const car = race.cars.get(m.id);
-      if (car && m.place === 1) toast(`${car.name} wins! ${fmtTime(m.time)}`);
+      if (car && m.place === 1) toast(`${car.name} wins!${m.time == null ? '' : ' ' + fmtTime(m.time)}`);
     }
+  },
+  // Elimination: a racer was last at the end of a lap.
+  out(m) {
+    if (!race) return;
+    const car = race.cars.get(m.id);
+    if (!car) return;
+    race.out++;
+    race.cars.delete(m.id);
+    R.removeCar(m.id);
+    Sound.noise(0.4, 0.25, 600);
+    if (car === race.myCar) {
+      race.myCar = null;
+      race.spectator = true;
+      race.item = null;
+      banner(`OUT! ${ordinal(m.place)} PLACE`, 3000);
+      $('#spectate').textContent = `You were last on lap ${m.lap}. Watching the rest…`;
+      $('#spectate').classList.remove('hidden');
+      $('#touch').classList.add('hidden');
+      Sound.engineOff();
+    } else toast(`${car.name} is out!`);
   },
   endsIn(m) { if (race) race.endsAt = performance.now() + m.secs * 1000; },
   results(m) {

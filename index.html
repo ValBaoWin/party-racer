@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=s6">
+  <link rel="stylesheet" href="style.css?v=s7">
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -139,6 +139,7 @@
               <div class="seg" id="modes">
                 <button data-mode="race">🏁 Straight Race</button>
                 <button data-mode="fun">🎉 Fun Mode</button>
+                <button data-mode="elim">💥 Elimination</button>
               </div>
               <div id="mode-desc" class="muted small-text"></div>
             </div>
@@ -147,6 +148,7 @@
               <div class="seg" id="laps">
                 <button data-laps="1">1</button><button data-laps="2">2</button><button data-laps="3">3</button><button data-laps="4">4</button><button data-laps="5">5</button>
               </div>
+              <div id="laps-note" class="muted small-text hidden">One lap per racer, minus one</div>
             </div>
           </div>
           <button id="btn-start" class="btn big go">Start race</button>
@@ -220,6 +222,6 @@
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="maps.js?v=s3"></script>
   <script src="track.js?v=s4"></script>
-  <script type="module" src="game.js?v=s13"></script>
+  <script type="module" src="game.js?v=s14"></script>
 </body>
 </html>
