@@ -45,6 +45,14 @@ export async function topTimes(track, period = 'all') {
   return fastest(await res.json());
 }
 
+// Every saved time on every track -> [{ track, name, time }] (for medals and "you got passed" alerts).
+export async function allTimes() {
+  if (!isOnline) return [];
+  const res = await fetch(`${base()}/rest/v1/times?select=track,name,time&order=time.asc&limit=5000`, { headers: { apikey: SUPABASE_KEY } });
+  if (!res.ok) throw new Error(`Leaderboard error ${res.status}`);
+  return res.json();
+}
+
 export async function topBoth(track) {
   const [week, all] = await Promise.all([topTimes(track, 'week'), topTimes(track, 'all')]);
   return { week, all };
@@ -59,10 +67,10 @@ export function qualifies(list, time, name) {
 
 // Writes go through the submit-time Edge Function, which checks the time and name.
 // Throws an Error whose message can be shown to the player when the time is refused.
-// The track's leader ghost (the record run's replay) -> { name, time, body, samples, air } or null.
-export async function leaderGhost(track) {
+// A racer's ghost on a track (the replay of their board time) -> { name, time, body, samples, air } or null.
+export async function ghostOf(track, name) {
   if (!isOnline) return null;
-  const res = await fetch(`${base()}/rest/v1/ghosts?track=eq.${encodeURIComponent(track)}&select=name,time,body,samples,air`, {
+  const res = await fetch(`${base()}/rest/v1/ghosts?track=eq.${encodeURIComponent(track)}&who=eq.${encodeURIComponent(nameKey(name))}&select=name,time,body,samples,air`, {
     headers: { apikey: SUPABASE_KEY },
   });
   if (!res.ok) throw new Error(`Ghost error ${res.status}`);

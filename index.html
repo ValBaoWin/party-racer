@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=s5">
+  <link rel="stylesheet" href="style.css?v=s6">
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -39,6 +39,11 @@
     <div class="home-wrap">
       <h1 class="logo">Party<span>Racer</span></h1>
       <p class="tag">Race your friends. Send a code, pick a track, go.</p>
+
+      <div id="passed" class="card passed hidden">
+        <div class="passed-head"><h2>You got passed! 😤</h2><button id="btn-passed-clear" class="btn ghost small">Got it</button></div>
+        <ul id="passed-list" class="passed-list"></ul>
+      </div>
 
       <div class="card">
         <label class="lbl" for="name">Your name</label>
@@ -77,7 +82,7 @@
       </header>
       <div class="solo-grid">
         <div class="card">
-          <h2>Pick a track</h2>
+          <h2>Pick a track <span id="medal-count" class="medal-count"></span></h2>
           <div id="solo-maps" class="maps"></div>
         </div>
         <div class="card solo-side">
@@ -86,13 +91,14 @@
           <div id="lb-source" class="muted small-text"></div>
           <ol id="lb-list" class="lb-list"></ol>
           <div id="lb-mine" class="lb-mine muted small-text"></div>
+          <div id="medals" class="medals"></div>
           <div class="lbl">Your car</div>
           <div class="solo-car">
             <canvas id="solo-car-preview" width="150" height="70"></canvas>
             <div class="solo-car-pick"><div id="solo-bodies" class="bodies small"></div></div>
           </div>
           <div class="ghost-row"><span class="ghost-lbl">Ghost 👻</span>
-            <div class="tabs" id="ghost-modes"><button data-mode="off">Off</button><button data-mode="mine">My best</button><button data-mode="leader">Leader</button></div>
+            <div class="tabs" id="ghost-modes"><button data-mode="off">Off</button><button data-mode="mine">My best</button><button data-mode="leader">Leader</button><button data-mode="rival" id="ghost-rival" class="hidden"></button></div>
           </div>
           <div id="ghost-info" class="muted small-text"></div>
           <label class="lbl" for="solo-name">Your name</label>
@@ -214,6 +220,6 @@
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="maps.js?v=s3"></script>
   <script src="track.js?v=s4"></script>
-  <script type="module" src="game.js?v=s12"></script>
+  <script type="module" src="game.js?v=s13"></script>
 </body>
 </html>

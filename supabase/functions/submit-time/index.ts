@@ -2,8 +2,8 @@
 // The browser sends { track, name, time, path, car } after every finished run (path = the replay, x and y every
 // 0.05 s; car = which car it was driven with, since each car handles differently). This function checks them, replays the run against the track (check-run.js), records
 // the run in the private runs table, and adds it to the board if it makes the top 5. A run that may be a new
-// record also sends { ghost: { samples, air, body } }: if it is the new record, that becomes the track's
-// leader ghost (public ghosts table) that everyone can race. It writes with the
+// board time also sends { ghost: { samples, air } }: when the time goes on the board, that run is saved as the
+// racer's ghost for the track (public ghosts table, one per racer per track), so everyone can race it. It writes with the
 // project's secret (service role) key, which never leaves Supabase. Clients cannot write to the table.
 //
 // Deploy:  supabase functions deploy submit-time --no-verify-jwt
@@ -104,16 +104,6 @@ Deno.serve(async (req) => {
   });
   if (!logged.ok) console.error('recording run failed', logged.status, await logged.text());
 
-  // A new all-time record also becomes the track's leader ghost.
-  const top = await db(`times?track=eq.${track}&select=time&order=time.asc&limit=1`);
-  if (top.ok) {
-    const [record] = await top.json();
-    if (!record || time < record.time) {
-      if (!body.ghost) console.warn('new record sent no ghost (old game?)', track, time);
-      else await saveGhost(track, name, time, body.ghost, body.path as number[], car);
-    }
-  }
-
   // Save the time if it makes this week's top 5 or the all-time top 5. Each board shows one time per
   // racer (names compared ignoring case), so a racer already on a board only counts if they beat their own time.
   const weekStart = new Date(Date.now());
@@ -133,12 +123,12 @@ Deno.serve(async (req) => {
     const mine = best.find((r) => key(r.name) === key(name));
     const others = best.filter((r) => r !== mine);
     if (mine && time >= mine.time) continue;
-    if (others.length < TOP_N || time < others[TOP_N - 1].time) return save(track, name, time, car);
+    if (others.length < TOP_N || time < others[TOP_N - 1].time) return save(track, name, time, car, body.ghost, body.path as number[]);
   }
   return reply({ saved: false });
 });
 
-async function save(track: string, name: string, time: number, car: string) {
+async function save(track: string, name: string, time: number, car: string, ghost: unknown, path: number[]) {
   const insert = await db('times', {
     method: 'POST',
     headers: { Prefer: 'return=minimal' },
@@ -152,6 +142,9 @@ async function save(track: string, name: string, time: number, car: string) {
   const like = name.replace(/[\\%_]/g, (c) => '\\' + c);
   const cleanup = await db(`times?track=eq.${track}&name=ilike.${encodeURIComponent(like)}&time=gt.${Math.round(time * 1000) / 1000}`, { method: 'DELETE' });
   if (!cleanup.ok) console.error('removing older times failed', cleanup.status, await cleanup.text());
+  // The run itself becomes this racer's ghost for the track.
+  if (!ghost) console.warn('board time sent no ghost (old game?)', track, time);
+  else await saveGhost(track, name, time, ghost, path, car);
   return reply({ saved: true });
 }
 
@@ -182,10 +175,12 @@ function ghostFrom(raw: unknown, path: number[], car: string) {
 async function saveGhost(track: string, name: string, time: number, raw: unknown, path: number[], car: string) {
   const ghost = ghostFrom(raw, path, car);
   if (!ghost) { console.warn('ghost refused: it does not match the replay', track, time); return; }
-  const res = await db('ghosts?on_conflict=track', {
+  // one ghost per racer per track (who: the name ignoring case), replaced by their next board time
+  const who = name.trim().toLowerCase();
+  const res = await db('ghosts?on_conflict=track,who', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000, ...ghost, created_at: new Date().toISOString() }),
+    body: JSON.stringify({ track, who, name, time: Math.round(time * 1000) / 1000, ...ghost, created_at: new Date().toISOString() }),
   });
   if (!res.ok) console.error('saving ghost failed', res.status, await res.text());
 }

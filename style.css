@@ -266,6 +266,8 @@ input:focus { border-color: var(--accent); }
 .lb-list .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-list .tm { font-variant-numeric: tabular-nums; color: var(--muted); }
 .lb-list .car { font-size: 0.75em; font-weight: 400; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.lb-list li.pick { cursor: pointer; }
+.lb-list li.pick:hover { background: rgba(255,255,255,0.08); }
 .lb-list .empty { background: transparent; color: var(--muted); font-weight: 400; justify-content: center; }
 .lb-mine { min-height: 18px; }
 .hud-target { font-family: 'Rubik'; font-weight: 800; font-size: 14px; color: var(--accent); }
@@ -307,3 +309,19 @@ input:focus { border-color: var(--accent); }
 #res-tabs { margin: 0 auto 10px; width: max-content; }
 .hud-ghost { font-family: 'Rubik'; font-weight: 800; font-size: 15px; color: #ff8a8a; }
 .hud-ghost.ahead { color: var(--go); }
+
+/* medals */
+.medal-count { float: right; font-size: 0.7em; color: var(--muted); font-weight: 700; }
+.map-card .mc-medal { position: absolute; top: 8px; left: 10px; font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+.medals { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px; }
+.medals .medal { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 999px; background: rgba(0,0,0,0.28); color: var(--muted); opacity: 0.75; }
+.medals .medal.got { color: var(--text, #fff); background: rgba(255,210,63,0.18); opacity: 1; outline: 1px solid rgba(255,210,63,0.5); }
+.medals .medal-note { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+/* you got passed */
+.passed { border: 2px solid #ff5ec4; }
+.passed-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.passed-head h2 { margin: 0; }
+.passed-list { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.passed-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,0.25); }
+.passed-list .who { color: #ff5ec4; }
+.passed-list .passed-more { background: transparent; color: var(--muted); padding: 0 10px; font-size: 13px; }
