@@ -1,7 +1,7 @@
 // Player-name filter, shared by the game and the submit-time Edge Function.
 // Catches bad words even when they are disguised with:
 //   look-alike numbers/symbols (sh1t, a$$, b!tch), l for I and I for l (BlTCH, sIut), swapped letters (fcuk, pron),
-//   stretched letters (fuuuck), spaced or dotted letters (f u c k, f.u.c.k),
+//   stretched letters (fuuuck), spaced or dotted letters (f u c k, f.u.c.k), a symbol for a letter (n/gg3r),
 //   sound-alikes (phuk, kunt, fvck), missing vowels (btch), accents and Cyrillic look-alikes.
 
 export const MAX_NAME = 16;
@@ -78,10 +78,15 @@ function readings(name) {
 function baseReadings(name) {
   const folded = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/./gu, (c) => LOOKALIKE[c] || c);
   const out = [];
-  for (const one of ['i', 'l']) {
-    for (const vowel of folded.includes('*') ? 'aeiou' : '*') {
-      const plain = folded.replace(/[1|]/g, one).replace(/\*/g, vowel).replace(/./g, (c) => LEET[c] || c);
-      out.push(plain, plain.replace(/y/g, 'i'));
+  // A symbol inside a short word, after its first one or two letters, can also hide a letter (n/gg3r, sh-t,
+  // f/ck): read it as * too. Only there, because elsewhere symbols join words (evan=MC^3, mc.enjoyer).
+  const hidden = folded.replace(/(?<=(?:^|\s)[a-z0-9]{1,2})[^a-z0-9\s*@$!+|](?=[a-z0-9]{1,5}(?![a-z0-9]))/g, '*');
+  for (const form of hidden === folded ? [folded] : [folded, hidden]) {
+    for (const one of ['i', 'l']) {
+      for (const vowel of form.includes('*') ? 'aeiou' : '*') {
+        const plain = form.replace(/[1|]/g, one).replace(/\*/g, vowel).replace(/./g, (c) => LEET[c] || c);
+        out.push(plain, plain.replace(/y/g, 'i'));
+      }
     }
   }
   return out;
