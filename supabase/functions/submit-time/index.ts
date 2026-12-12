@@ -23,6 +23,9 @@ const FASTEST = {
   speedway: 63, glacier: 88, overdrive: 82, cloudtop: 59, canyon: 67, harbor: 54, autumn: 59, lavacore: 69, jungle: 66,
 };
 const SLOWEST = 3600;
+// A daily track's fastest believable time, worked out the same way as FASTEST
+const dailyById = (globalThis as any).dailyById as (id: string) => any;
+const fastestFor = (map: any) => Math.floor(0.75 * LAPS * (globalThis as any).getTrack(map).length / 520);
 const PER_MINUTE = 6; // submissions per IP per minute (best effort, per function instance)
 
 const CORS = {
@@ -72,11 +75,14 @@ Deno.serve(async (req) => {
   let body: { track?: unknown; name?: unknown; time?: unknown; path?: unknown; ghost?: unknown; car?: unknown };
   try { body = await req.json(); } catch (_) { return reply({ error: 'Bad request' }, 400); }
 
-  const track = typeof body.track === 'string' && Object.hasOwn(FASTEST, body.track) ? body.track as keyof typeof FASTEST : null;
+  // Daily Challenge tracks (built from the date by maps.js) are accepted on their day and the morning after
+  const daily = typeof body.track === 'string' ? dailyById(body.track) : null;
+  const track = typeof body.track === 'string' && (Object.hasOwn(FASTEST, body.track) || daily) ? body.track : null;
   if (!track) return reply({ error: 'Unknown track' }, 400);
+  const fastest = daily ? fastestFor(daily) : FASTEST[track as keyof typeof FASTEST];
 
   const time = body.time;
-  if (typeof time !== 'number' || !Number.isFinite(time) || time < FASTEST[track] || time > SLOWEST) {
+  if (typeof time !== 'number' || !Number.isFinite(time) || time < fastest || time > SLOWEST) {
     return reply({ error: `That isn't a possible ${LAPS}-lap time for this track` }, 422);
   }
 
@@ -142,6 +148,7 @@ async function save(track: string, name: string, time: number, car: string, ghos
   const like = name.replace(/[\\%_]/g, (c) => '\\' + c);
   const cleanup = await db(`times?track=eq.${track}&name=ilike.${encodeURIComponent(like)}&time=gt.${Math.round(time * 1000) / 1000}`, { method: 'DELETE' });
   if (!cleanup.ok) console.error('removing older times failed', cleanup.status, await cleanup.text());
+  if (track.startsWith('daily-')) await dropOldDailies();
   // The run itself becomes this racer's ghost for the track.
   if (!ghost) console.warn('board time sent no ghost (old game?)', track, time);
   else await saveGhost(track, name, time, ghost, path, car);
@@ -170,6 +177,15 @@ function ghostFrom(raw: unknown, path: number[], car: string) {
     }
   }
   return { samples, air: heights, body: car };
+}
+
+// Daily tracks last a day: once a new day has times, the times and ghosts of the days before yesterday go.
+async function dropOldDailies() {
+  const keep = 'daily-' + (globalThis as any).dailyKey(new Date(Date.now() - 24 * 3600e3));
+  for (const table of ['times', 'ghosts']) {
+    const res = await db(`${table}?track=like.daily-*&track=lt.${keep}`, { method: 'DELETE' });
+    if (!res.ok) console.error(`removing old daily ${table} failed`, res.status, await res.text());
+  }
 }
 
 async function saveGhost(track: string, name: string, time: number, raw: unknown, path: number[], car: string) {

@@ -40,7 +40,7 @@ const FLIGHT = 1.2; // seconds a car can still be flying after the end of a jump
 const LOOP_SPEED = 230; // LOOP_MIN_SPEED in game.js: loops keep the car at least this fast
 
 export function checkRun(trackId, time, path, body = 'racer') {
-  const map = globalThis.MAPS.find((m) => m.id === trackId);
+  const map = globalThis.MAPS.find((m) => m.id === trackId) || globalThis.dailyById(trackId);
   if (!map) return 'Unknown track';
   const car = globalThis.CARS[body] || globalThis.CARS.racer;
   const speedOk = SPEED_OK * car.speed, boostOk = BOOST_OK * car.speed;

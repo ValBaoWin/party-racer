@@ -300,6 +300,138 @@
     truck: { speed: 1.001, accel: 0.88, grass: 1.3, turn: 0.9, grip: 1, mass: 1.7, ice: 2 },
   };
 
+  // ---------------- Daily Challenge
+  // A new track every day, built from the date (Pacific time), so every player and the leaderboard server
+  // build the same track with nothing to upload: at midnight the next day's track takes its place.
+  // Its id is 'daily-YYYY-MM-DD'. Hard on purpose: narrow, mostly tight turns, hairpins and chicanes,
+  // about 30 s a lap.
+  const DAY_ZONE = 'America/Los_Angeles';
+  function dailyKey(date) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: DAY_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .format(date || new Date());
+  }
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), s | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+  // Look of the day: borrowed from a track with open ground (no lava, sea or sky gaps under the road).
+  const DAILY_LOOKS = ['meadow', 'forest', 'neon', 'desert', 'candy', 'autumn', 'canyon', 'glacier'];
+  const DAILY_LEN = 10000; // target lap length (a good 3-lap run takes about 1:30)
+  // Points of the route every ~40 units, to check that no two parts of the track touch.
+  function dense(pts) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 40));
+      for (let k = 0; k < n; k++) out.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]);
+    }
+    return out;
+  }
+  function selfClear(pts, gap) {
+    const d = dense(pts), n = d.length, apart = Math.ceil(gap * 2.2 / 40); // neighbors along the road don't count
+    let len = 0;
+    for (let i = 0; i < n; i++) len += Math.hypot(d[(i + 1) % n][0] - d[i][0], d[(i + 1) % n][1] - d[i][1]);
+    for (let i = 0; i < n; i++) {
+      for (let j = i + apart; j < n - apart + i && j < n; j++) {
+        if (Math.abs(d[i][0] - d[j][0]) < gap && Math.abs(d[i][1] - d[j][1]) < gap
+          && Math.hypot(d[i][0] - d[j][0], d[i][1] - d[j][1]) < gap) return { ok: false, len };
+      }
+    }
+    return { ok: true, len };
+  }
+  function dailyCommands(r) {
+    const cmds = [['S', 700]];
+    let heading = 0, side = r() < 0.5 ? 1 : -1;
+    const turn = (deg, rad) => { cmds.push([side > 0 ? 'r' : 'l', deg, rad]); heading += side * deg; };
+    const flip = () => { side = -side; };
+    const pieces = 6 + Math.floor(r() * 4);
+    let second = false; // the second solved straight goes where the road points across the first one
+    for (let i = 0; i < pieces; i++) {
+      if (!second && i >= 2 && Math.abs(Math.sin(heading * Math.PI / 180)) > 0.7) { cmds.push(['S', 700]); second = true; }
+      const kind = r();
+      if (kind < 0.22) turn(160 + Math.round(r() * 2) * 10, 290 + r() * 30); // hairpin
+      else if (kind < 0.42) { const deg = 70 + Math.round(r() * 3) * 10, rad = 170 + r() * 50; turn(deg, rad); flip(); turn(deg, rad); flip(); } // chicane
+      else if (kind < 0.7) turn(90 + Math.round(r() * 4) * 10, 160 + r() * 70); // sharp corner
+      else if (kind < 0.85) { const rad = 190 + r() * 40; turn(70, rad); flip(); turn(120, rad); flip(); turn(70, rad); } // esses
+      else { turn(90, 200 + r() * 40); cmds.push(['s', 120 + r() * 120]); turn(90, 200 + r() * 40); } // square U-turn
+      if (r() < 0.25) cmds.push(['s', 120 + r() * 200]);
+      if (r() < 0.55) flip();
+    }
+    if (!second) return null;
+    // close the loop: turn the rest of the way round (one full turn left or right)
+    const want = heading >= 0 ? 360 : -360;
+    let left = want - heading;
+    while (Math.abs(left) > 1) {
+      const step = Math.sign(left) * Math.min(Math.abs(left), 150);
+      cmds.push([step > 0 ? 'r' : 'l', Math.abs(step), 200 + r() * 80]);
+      left -= step;
+      if (Math.abs(left) > 1) cmds.push(['s', 150 + r() * 150]);
+    }
+    return cmds;
+  }
+  const dailyCache = {};
+  function dailyMap(key) {
+    if (dailyCache[key]) return dailyCache[key];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
+    // Build valid layouts (closed, the right length, no part of the road near another) and keep the twistiest:
+    // the most turning, the shortest longest straight.
+    let pts = null, len = 0, best = -Infinity, found = 0, tries = 0;
+    for (; tries < 6000 && found < 15; tries++) {
+      const r = rng(hash(key + '#' + tries));
+      const cmds = dailyCommands(r);
+      if (!cmds) continue;
+      const route = turtle(cmds);
+      if (route.gap > 5) continue;
+      const scale = DAILY_LEN / selfClear(route, 1).len;
+      if (scale < 0.85 || scale > 1.45) continue;
+      const solved = route.solved.map((l) => l * scale), straight = Math.max(...solved, ...cmds.filter((c) => c[0] === 's').map((c) => c[1] * scale));
+      if (straight > 1500) continue;
+      const scaled = route.map(([x, y]) => [x * scale, y * scale]);
+      const check = selfClear(scaled, 470);
+      if (!check.ok) continue;
+      found++;
+      const turning = cmds.reduce((t, c) => t + (c[0] === 'r' || c[0] === 'l' ? c[1] : 0), 0);
+      const score = turning - straight * 0.5;
+      if (score > best) { best = score; pts = scaled; len = check.len; }
+    }
+    if (!pts) return null;
+    const r = rng(hash(key + '!'));
+    const lookId = DAILY_LOOKS[Math.floor(r() * DAILY_LOOKS.length)];
+    const look = MAPS.find((m) => m.id === lookId);
+    const [y, mo, d] = key.split('-').map(Number);
+    const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo - 1];
+    const hills = [[0, 0]];
+    for (let k = 1; k < 5; k++) hills.push([k / 5 + (r() - 0.5) * 0.08, Math.round(r() * 70)]);
+    const n1 = 0.15 + r() * 0.25, n2 = 0.55 + r() * 0.25;
+    return (dailyCache[key] = {
+      id: `daily-${key}`, name: `Daily · ${month} ${d}`, blurb: 'New every day. Narrow, twisty, brutal', difficulty: 3,
+      season: 'daily', daily: key, year: y,
+      width: 170, grip: 1, scale: 1, supports: look.supports || 'bank', hills,
+      theme: look.theme, points: pts,
+      features: { narrow: [[n1, n1 + 0.07, 130], [n2, n2 + 0.07, 130]] },
+      boxes: [0.2, 0.45, 0.7, 0.9],
+      tries, length: Math.round(len),
+    });
+  }
+  // The daily track for an id, but only today's or yesterday's (a run that started before midnight).
+  function dailyById(id, now) {
+    const m = /^daily-(\d{4}-\d{2}-\d{2})$/.exec(String(id));
+    if (!m) return null;
+    const t = now || Date.now();
+    if (m[1] !== dailyKey(new Date(t)) && m[1] !== dailyKey(new Date(t - 20 * 3600 * 1000))) return null;
+    return dailyMap(m[1]);
+  }
+
   if (typeof module !== 'undefined' && module.exports) module.exports = MAPS;
-  else { root.MAPS = MAPS; root.CARS = CARS; }
+  else { root.MAPS = MAPS; root.CARS = CARS; root.dailyKey = dailyKey; root.dailyMap = dailyMap; root.dailyById = dailyById; }
 })(this);

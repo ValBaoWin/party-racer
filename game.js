@@ -487,17 +487,47 @@ function initHome() {
 // ------------------------------------------------------------------ lobby screen
 
 // Track cards grouped into Season 1 and Season 2.
+// Daily Challenge: today's track, built from the date by maps.js (the same track for everyone, and for the
+// leaderboard server). It sits at the top of the track lists; at midnight (Pacific) the next day's track
+// takes its place.
+let dailyId = null;
+function syncDaily() {
+  const map = dailyMap(dailyKey());
+  if (map && map.id === dailyId) return false;
+  const i = MAPS.findIndex((m) => m.daily);
+  if (i >= 0) MAPS.splice(i, 1);
+  if (map) MAPS.push(map);
+  dailyId = map ? map.id : null;
+  return true;
+}
+// Time until the day (Pacific) changes, as "5h 12m".
+function untilNewDaily() {
+  const now = Date.now(), key = dailyKey();
+  let lo = now, hi = now + 26 * 3600e3;
+  while (hi - lo > 30e3) { const mid = (lo + hi) / 2; if (dailyKey(new Date(mid)) === key) lo = mid; else hi = mid; }
+  const mins = Math.ceil((hi - now) / 60e3);
+  return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+}
+function updateDailyTitles() {
+  if (syncDaily()) { buildTrackCards(); if (solo.map && solo.map.startsWith('daily-') && $('#solo').classList.contains('active')) selectSoloTrack(dailyId); }
+  document.querySelectorAll('.season-title.daily').forEach((h) => { h.textContent = `🔥 Daily Challenge · new track in ${untilNewDaily()}`; });
+}
+
 function seasonCards(container, makeCard) {
-  [...new Set(MAPS.map((m) => m.season || 1))].forEach((season) => {
+  container.innerHTML = '';
+  const seasons = [...new Set(MAPS.map((m) => m.season || 1))].sort((a, b) => (b === 'daily') - (a === 'daily'));
+  seasons.forEach((season) => {
     const h = document.createElement('div');
-    h.className = 'season-title';
+    h.className = 'season-title' + (season === 'daily' ? ' daily' : '');
     h.textContent = `Season ${season}`;
     container.appendChild(h);
     MAPS.filter((m) => (m.season || 1) === season).forEach(makeCard);
   });
+  updateDailyTitles();
 }
+function buildTrackCards() { buildLobbyCards(); buildSoloCards(); showMedals(); }
 
-function initLobby() {
+function buildLobbyCards() {
   const mapsEl = $('#maps');
   seasonCards(mapsEl, (map) => {
     const card = document.createElement('button');
@@ -509,9 +539,15 @@ function initLobby() {
     card.insertAdjacentHTML('beforeend',
       `<div class="mc-diff">${'🔥'.repeat(map.difficulty)}</div><div class="mc-info"><div class="mc-name">${map.name}</div><div class="mc-blurb">${map.blurb}</div></div>`);
     card.onclick = () => Net.send({ t: 'settings', map: map.id });
+    if (map.daily) card.classList.add('daily');
     mapsEl.appendChild(card);
     drawTrackThumb(cv, map);
   });
+  if (app.room && app.room.settings) document.querySelectorAll('#maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === app.room.settings.map));
+}
+
+function initLobby() {
+  buildLobbyCards();
   document.querySelectorAll('#modes button').forEach((b) => { b.onclick = () => Net.send({ t: 'settings', mode: b.dataset.mode }); });
   document.querySelectorAll('#laps button').forEach((b) => { b.onclick = () => Net.send({ t: 'settings', laps: +b.dataset.laps }); });
   $('#btn-start').onclick = () => { Sound.init(); Net.send({ t: 'start' }); };
@@ -715,7 +751,7 @@ function showMedals() {
     if (m >= 0) count += 3 - m; // gold counts as all three medals
     card.querySelector('.mc-medal').textContent = m >= 0 ? MEDAL_ICONS[m] : '';
   });
-  $('#medal-count').textContent = `🏅 ${count} / ${MAPS.length * 3}`;
+  $('#medal-count').textContent = `🏅 ${count} / ${MAPS.filter((m) => !m.daily).length * 3}`;
   const targets = MEDALS[solo.map], el = $('#medals');
   if (!targets) { el.innerHTML = ''; return; }
   const best = myBestTime(solo.map), got = medalFor(solo.map, best);
@@ -793,7 +829,7 @@ async function refreshEveryone() {
   if (app.screen === 'solo' || $('#solo-maps').children.length) showMedals();
 }
 
-function initSolo() {
+function buildSoloCards() {
   const mapsEl = $('#solo-maps');
   seasonCards(mapsEl, (map) => {
     const card = document.createElement('button');
@@ -805,9 +841,16 @@ function initSolo() {
     card.insertAdjacentHTML('beforeend',
       `<div class="mc-diff">${'🔥'.repeat(map.difficulty)}</div><div class="mc-medal"></div><div class="mc-info"><div class="mc-name">${map.name}</div><div class="mc-blurb">${map.blurb}</div></div>`);
     card.onclick = () => selectSoloTrack(map.id);
+    if (map.daily) card.classList.add('daily');
     mapsEl.appendChild(card);
     drawTrackThumb(cv, map);
   });
+  document.querySelectorAll('#solo-maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === solo.map));
+}
+
+function initSolo() {
+  buildSoloCards();
+  setInterval(updateDailyTitles, 30e3);
   const nameInput = $('#solo-name');
   nameInput.addEventListener('input', () => {
     profile.name = nameInput.value.trim();
@@ -844,7 +887,9 @@ function openSolo() {
   $('#solo-name').value = profile.name;
   show('solo');
   refreshCarPickers();
-  selectSoloTrack(solo.map || localStorage.getItem('pr_solo_map') || MAPS[0].id);
+  updateDailyTitles();
+  const want = solo.map || localStorage.getItem('pr_solo_map');
+  selectSoloTrack(MAPS.some((m) => m.id === want) ? want : want && want.startsWith('daily-') && dailyId ? dailyId : MAPS[0].id);
 }
 
 async function selectSoloTrack(id) {
@@ -886,6 +931,14 @@ function renderBoards() {
   showMedals();
   document.querySelectorAll('.tabs:not(#ghost-modes) button').forEach((b) => b.classList.toggle('sel', b.dataset.period === solo.period));
   const where = Board.isOnline ? 'from everyone' : 'on this device';
+  const daily = solo.map && solo.map.startsWith('daily-');
+  document.querySelector('.solo-side .tabs:not(#ghost-modes)').classList.toggle('hidden', !!daily);
+  if (daily) {
+    $('#lb-source').textContent = `Today's fastest 3-lap times ${where} · new track at midnight (Pacific)`;
+    renderBoard($('#lb-list'), solo.lists.all, solo.ranks.all);
+    if (race && race.solo) renderBoard($('#results-list'), solo.lists.all, solo.ranks.all);
+    return;
+  }
   $('#lb-source').textContent = solo.period === 'week' ? `Fastest 3-lap times this week ${where} · resets Monday (UTC)` : `Fastest 3-lap times ever ${where}`;
   renderBoard($('#lb-list'), solo.lists[solo.period], solo.ranks[solo.period]);
   if (race && race.solo) renderBoard($('#results-list'), solo.lists[solo.period], solo.ranks[solo.period]);
@@ -1025,7 +1078,7 @@ async function finishSolo(time, recording, air) {
   solo.lists = lists;
   solo.ranks = ranks;
   if (!race || race !== thisRace) return; // left, or pressed R for a new run while the time was saving
-  const map = MAPS.find((m) => m.id === track);
+  const map = MAPS.find((m) => m.id === track) || dailyById(track) || { name: 'Daily' }; // a daily run can end after midnight
   $('#results-title').textContent = `Time Trial · ${map.name}`;
   const verdict = $('#solo-verdict');
   verdict.classList.remove('hidden');
@@ -1047,7 +1100,7 @@ async function finishSolo(time, recording, air) {
   if (notes.length && !error) verdict.insertAdjacentHTML('beforeend', `<br>${notes.join(' · ')}`);
   if (ranks.week < 0 && ranks.all >= 0) solo.period = 'all';
   if (ranks.week >= 0 && ranks.all < 0) solo.period = 'week';
-  $('#res-tabs').classList.remove('hidden');
+  $('#res-tabs').classList.toggle('hidden', track.startsWith('daily-')); // the daily board is just today's
   renderBoards();
   refreshEveryone();
   $('#results-host').classList.add('hidden');
@@ -1881,6 +1934,7 @@ function frame(now) {
 
 R.init(canvas);
 initHome();
+syncDaily();
 initLobby();
 initSolo();
 initTouch();
