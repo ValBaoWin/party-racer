@@ -9,6 +9,9 @@
 //     speed is refused)
 //   - the car stays inside the barriers
 //   - it actually drives all 3 laps (jumps across the track get no credit, as in the game)
+// Every limit is the one for the car the run was driven with (CARS in maps.js: top speed, grass speed,
+// acceleration). Old games that don't say which car are checked as the Racer, which drives like every
+// car did before cars had their own handling.
 // Returns null when the run is fine, or a short reason it was refused.
 // The same file runs in the browser for testing and in the submit-time Edge Function.
 
@@ -36,9 +39,13 @@ const LONG_WINDOW = 100; // a second, longer check (5 s) where frame timing matt
 const FLIGHT = 1.2; // seconds a car can still be flying after the end of a jump's gap (keeps its speed)
 const LOOP_SPEED = 230; // LOOP_MIN_SPEED in game.js: loops keep the car at least this fast
 
-export function checkRun(trackId, time, path) {
+export function checkRun(trackId, time, path, body = 'racer') {
   const map = globalThis.MAPS.find((m) => m.id === trackId);
   if (!map) return 'Unknown track';
+  const car = globalThis.CARS[body] || globalThis.CARS.racer;
+  const speedOk = SPEED_OK * car.speed, boostOk = BOOST_OK * car.speed;
+  const roadTop = ROAD_TOP * car.speed, grassTop = GRASS_TOP * car.grass;
+  const accel = ACCEL * car.accel, boostAccel = BOOST_ACCEL - 430 * 1.8 * (1 - car.accel);
   if (!Array.isArray(path) || path.length < 8 || path.length % 2) return 'Missing replay';
   if (!path.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6)) return 'Bad replay';
   const n = path.length / 2;
@@ -87,20 +94,20 @@ export function checkRun(trackId, time, path) {
     const offroad = near.d > tr.half[near.i] + OFFROAD_AT;
     const down = Math.max(0, -tr.slopeAt(near.s)) * DOWNHILL;
     const boost = t <= boostUntil;
-    let top = ((offroad ? GRASS_TOP : ROAD_TOP) * (boost ? 1.5 : 1) + down / 2.5) * 1.03 + 8;
+    let top = ((offroad ? grassTop : roadTop) * (boost ? 1.5 : 1) + down / 2.5) * 1.03 + 8;
     if (at && at.sec.type === 'loop') top = Math.max(top, LOOP_SPEED * 1.03 + 8);
     if (respawn) env = Math.max(env, top);
     const start = env;
-    if (env < top) env = Math.min(top, env + ((boost ? BOOST_ACCEL : ACCEL) + down) * STEP);
+    if (env < top) env = Math.min(top, env + ((boost ? boostAccel : accel) + down) * STEP);
     else if (!flying) env = top + (env - top) * Math.exp(-(offroad ? 3.5 : 2.5) * 0.8 * STEP);
     env = Math.max(env, 0);
     reach.push((start + env) / 2 * STEP);
     limit.push(Math.max(start, env));
-    if (steps[k] > BOOST_OK * (STEP + JITTER)) return 'Car went faster than possible';
+    if (steps[k] > boostOk * (STEP + JITTER)) return 'Car went faster than possible';
     if (k >= WINDOW) {
       let dist = 0, boost = false;
       for (let j = k - WINDOW + 1; j <= k; j++) { dist += steps[j]; boost = boost || boosted[j]; }
-      if (dist > (boost ? BOOST_OK : SPEED_OK) * (WINDOW * STEP + JITTER) + 4) return 'Car went faster than possible';
+      if (dist > (boost ? boostOk : speedOk) * (WINDOW * STEP + JITTER) + 4) return 'Car went faster than possible';
     }
     for (const W of [WINDOW, LONG_WINDOW]) {
       if (k < W) continue;

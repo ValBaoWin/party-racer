@@ -287,6 +287,19 @@
     },
   ];
 
+  // Car handling, as multiples of the game's base physics (PHYS in game.js). Each car is better at
+  // something and worse at something else, so the best car depends on the track. Shared with the
+  // submit-time server, which checks every run against the limits of the car it was driven with.
+  //   speed: top speed  accel: acceleration  grass: top speed on the grass  turn: steering
+  //   grip: sideways grip (less sliding)  mass: who gets pushed more in a bump  ice: grip on ice
+  const CARS = {
+    racer: { speed: 1, accel: 1, grass: 1, turn: 1, grip: 1.2, mass: 1, ice: 1 },
+    formula: { speed: 1.004, accel: 0.85, grass: 0.8, turn: 0.76, grip: 0.95, mass: 0.9, ice: 0.9 },
+    muscle: { speed: 0.996, accel: 1.5, grass: 1, turn: 0.9, grip: 0.95, mass: 1.25, ice: 1 },
+    buggy: { speed: 0.992, accel: 1.15, grass: 1.6, turn: 1.15, grip: 1, mass: 0.85, ice: 1.3 },
+    truck: { speed: 1.001, accel: 0.88, grass: 1.3, turn: 0.9, grip: 1, mass: 1.7, ice: 2 },
+  };
+
   if (typeof module !== 'undefined' && module.exports) module.exports = MAPS;
-  else root.MAPS = MAPS;
+  else { root.MAPS = MAPS; root.CARS = CARS; }
 })(this);

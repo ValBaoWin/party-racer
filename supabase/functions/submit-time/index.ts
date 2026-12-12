@@ -1,6 +1,6 @@
 // submit-time: the only way a time-trial result gets onto the leaderboard.
-// The browser sends { track, name, time, path } after every finished run (path = the replay, x and y every
-// 0.05 s). This function checks them, replays the run against the track (check-run.js), records
+// The browser sends { track, name, time, path, car } after every finished run (path = the replay, x and y every
+// 0.05 s; car = which car it was driven with, since each car handles differently). This function checks them, replays the run against the track (check-run.js), records
 // the run in the private runs table, and adds it to the board if it makes the top 5. A run that may be a new
 // record also sends { ghost: { samples, air, body } }: if it is the new record, that becomes the track's
 // leader ghost (public ghosts table) that everyone can race. It writes with the
@@ -10,7 +10,7 @@
 // (--no-verify-jwt because the game calls it with the public publishable key, not a user login)
 
 import { cleanName, nameProblem } from '../../../names.js';
-import '../../../maps.js'; // sets globalThis.MAPS (when bundled for the dashboard: (this) -> (globalThis))
+import '../../../maps.js'; // sets globalThis.MAPS and CARS (when bundled for the dashboard: (this) -> (globalThis))
 import '../../../track.js'; // sets globalThis.getTrack
 import { checkRun } from './check-run.js';
 
@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
   const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
   if (tooMany(ip)) return reply({ error: 'Too many times sent. Wait a minute and try again' }, 429);
 
-  let body: { track?: unknown; name?: unknown; time?: unknown; path?: unknown; ghost?: unknown };
+  let body: { track?: unknown; name?: unknown; time?: unknown; path?: unknown; ghost?: unknown; car?: unknown };
   try { body = await req.json(); } catch (_) { return reply({ error: 'Bad request' }, 400); }
 
   const track = typeof body.track === 'string' && Object.hasOwn(FASTEST, body.track) ? body.track as keyof typeof FASTEST : null;
@@ -81,9 +81,13 @@ Deno.serve(async (req) => {
   }
 
   // The replay must be a real 3-lap drive that fits the time (no speed hacks, shortcuts or made-up times).
-  const refused = checkRun(track, time, body.path);
+  // Each car has its own limits. Games from before cars had their own handling send no car: those drove
+  // like the Racer.
+  const CARS = (globalThis as unknown as { CARS: Record<string, unknown> }).CARS;
+  const car = typeof body.car === 'string' && Object.hasOwn(CARS, body.car) ? body.car : 'racer';
+  const refused = checkRun(track, time, body.path, car);
   if (refused) {
-    console.warn('run refused', track, time, refused);
+    console.warn('run refused', track, car, time, refused);
     const reloadHint = refused === 'Missing replay' ? '. Reload the page to get the latest version' : '';
     return reply({ error: `Time not saved: ${refused.toLowerCase()}${reloadHint}` }, 422);
   }
@@ -96,7 +100,7 @@ Deno.serve(async (req) => {
   const logged = await db('runs', {
     method: 'POST',
     headers: { Prefer: 'return=minimal' },
-    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000 }),
+    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000, body: car }),
   });
   if (!logged.ok) console.error('recording run failed', logged.status, await logged.text());
 
@@ -104,7 +108,10 @@ Deno.serve(async (req) => {
   const top = await db(`times?track=eq.${track}&select=time&order=time.asc&limit=1`);
   if (top.ok) {
     const [record] = await top.json();
-    if (!record || time < record.time) await saveGhost(track, name, time, body.ghost, body.path as number[]);
+    if (!record || time < record.time) {
+      if (!body.ghost) console.warn('new record sent no ghost (old game?)', track, time);
+      else await saveGhost(track, name, time, body.ghost, body.path as number[], car);
+    }
   }
 
   // Save the time if it makes this week's top 5 or the all-time top 5. Each board shows one time per
@@ -126,16 +133,16 @@ Deno.serve(async (req) => {
     const mine = best.find((r) => key(r.name) === key(name));
     const others = best.filter((r) => r !== mine);
     if (mine && time >= mine.time) continue;
-    if (others.length < TOP_N || time < others[TOP_N - 1].time) return save(track, name, time);
+    if (others.length < TOP_N || time < others[TOP_N - 1].time) return save(track, name, time, car);
   }
   return reply({ saved: false });
 });
 
-async function save(track: string, name: string, time: number) {
+async function save(track: string, name: string, time: number, car: string) {
   const insert = await db('times', {
     method: 'POST',
     headers: { Prefer: 'return=minimal' },
-    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000 }),
+    body: JSON.stringify({ track, name, time: Math.round(time * 1000) / 1000, body: car }),
   });
   if (!insert.ok) {
     console.error('saving time failed', insert.status, await insert.text());
@@ -149,10 +156,10 @@ async function save(track: string, name: string, time: number) {
 }
 
 // The ghost is the same drive as the checked replay: [x, y, angle, progress] for every replay sample, the car's
-// height on samples where it was flying off a jump, and the car body (looks only).
-function ghostFrom(raw: unknown, path: number[]) {
+// height on samples where it was flying off a jump. Its car is the one the run was checked with.
+function ghostFrom(raw: unknown, path: number[], car: string) {
   if (!raw || typeof raw !== 'object') return null;
-  const { samples, air, body } = raw as { samples?: unknown; air?: unknown; body?: unknown };
+  const { samples, air } = raw as { samples?: unknown; air?: unknown };
   const n = path.length / 2;
   if (!Array.isArray(samples) || samples.length !== n * 4) return null;
   for (let k = 0; k < n; k++) {
@@ -169,12 +176,12 @@ function ghostFrom(raw: unknown, path: number[]) {
       heights[k] = z;
     }
   }
-  return { samples, air: heights, body: typeof body === 'string' && /^[a-z]{1,12}$/.test(body) ? body : 'racer' };
+  return { samples, air: heights, body: car };
 }
 
-async function saveGhost(track: string, name: string, time: number, raw: unknown, path: number[]) {
-  const ghost = ghostFrom(raw, path);
-  if (!ghost) return;
+async function saveGhost(track: string, name: string, time: number, raw: unknown, path: number[], car: string) {
+  const ghost = ghostFrom(raw, path, car);
+  if (!ghost) { console.warn('ghost refused: it does not match the replay', track, time); return; }
   const res = await db('ghosts?on_conflict=track', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },

@@ -1,6 +1,6 @@
 import * as R from './render3d.js?v=s2';
 import { PartyRoom } from './party.js?v=s8';
-import * as Board from './leaderboard.js?v=s5';
+import * as Board from './leaderboard.js?v=s6';
 import { nameProblem, cleanName } from './names.js?v=s8';
 
 const $ =(sel) => document.querySelector(sel);
@@ -20,6 +20,15 @@ const MODE_DESC = {
 const PHYS = { accel: 430, brake: 820, maxSpeed: 520, offroadMax: 210, reverse: 160, turn: 3.0, latGrip: 9 };
 const STEP = 1 / 120;
 const CAR_R = 17;
+const carStats = (body) => CARS[body] || CARS.racer; // CARS (maps.js): each car's handling
+// What each car is good and bad at, shown under the car picker (matches CARS).
+const CAR_INFO = {
+  racer: 'Best grip in turns. No weak spot.',
+  formula: 'Highest top speed. Slow off the line, slow to turn, bad on grass.',
+  muscle: 'Fastest off the line. Heavy in bumps. Turns a bit slower.',
+  buggy: 'Barely slows on grass. Turns sharpest. Lower top speed.',
+  truck: 'Heaviest: wins bumps. Good on grass and ice. Slow off the line.',
+};
 const BOMB_FLIGHT = 0.75;
 const BOMB_RADIUS = 115;
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -45,11 +54,15 @@ function addCarPicker(container, canvas) {
     };
     container.appendChild(b);
   });
-  carPickers.push({ container, preview: R.carPreview(canvas) });
+  const info = document.createElement('div');
+  info.className = 'car-info';
+  container.after(info);
+  carPickers.push({ container, info, preview: R.carPreview(canvas) });
 }
 function refreshCarPickers() {
-  for (const { container, preview } of carPickers) {
+  for (const { container, info, preview } of carPickers) {
     [...container.children].forEach((b) => b.classList.toggle('sel', b.dataset.body === profile.body));
+    info.textContent = CAR_INFO[profile.body] || '';
     preview.set(profile.color, profile.body);
   }
 }
@@ -563,10 +576,10 @@ function loadGhost(track) {
   try { return JSON.parse(localStorage.getItem(`pr_ghost_${track}`)); } catch (e) { return null; }
 }
 // Keeps the fastest run per track; returns true when this run became the ghost.
-function saveGhost(track, time, samples, air) {
+function saveGhost(track, time, samples, air, body) {
   const old = loadGhost(track);
   if (old && old.time <= time) return false;
-  try { localStorage.setItem(`pr_ghost_${track}`, JSON.stringify({ time, body: profile.body, samples, air })); } catch (e) { return false; }
+  try { localStorage.setItem(`pr_ghost_${track}`, JSON.stringify({ time, body, samples, air })); } catch (e) { return false; }
   return true;
 }
 // Which ghost to race: off, mine (this device's best run) or leader (the record run, from the server).
@@ -710,7 +723,8 @@ function renderBoard(listEl, list, highlight) {
   list.forEach((entry, i) => {
     const li = document.createElement('li');
     if (i === highlight) li.className = 'new';
-    li.innerHTML = `<span class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="nm"></span><span class="tm">${fmtTime(entry.time)}</span>`;
+    const car = R.BODIES.find((b) => b.id === entry.body);
+    li.innerHTML = `<span class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="nm"></span><span class="car">${car ? car.name : ''}</span><span class="tm">${fmtTime(entry.time)}</span>`;
     li.querySelector('.nm').textContent = entry.name;
     listEl.appendChild(li);
   });
@@ -804,8 +818,9 @@ function updateSoloHud(me) {
 
 async function finishSolo(time, recording, air) {
   const track = solo.map, name = profile.name, thisRace = race;
+  const car = race.myCar ? race.myCar.body : profile.body; // the car this run was driven with
   const newBest = Board.savePersonalBest(track, time);
-  const newGhost = Boolean(recording && recording.length >= 8 && saveGhost(track, time, recording, air));
+  const newGhost = Boolean(recording && recording.length >= 8 && saveGhost(track, time, recording, air, car));
   let lists = solo.lists, error = null;
   const ranks = { week: -1, all: -1 };
   try {
@@ -817,15 +832,15 @@ async function finishSolo(time, recording, air) {
     for (let i = 0; recording && i + 1 < recording.length; i += 4) path.push(recording[i], recording[i + 1]);
     // a run that may be the new record also sends its full ghost, so everyone can race it
     const record = !lists.all[0] || time < lists.all[0].time;
-    const ghost = record && recording && recording.length >= 8 ? { samples: recording, air, body: profile.body } : null;
-    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time, path, ghost);
+    const ghost = record && recording && recording.length >= 8 ? { samples: recording, air, body: car } : null;
+    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time, path, ghost, car);
     if (ghost) leader = { track: null, ghost: null, loading: null }; // load the new leader ghost next time
     if (onBoard) {
       lists = await Board.topBoth(track);
       for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => Board.nameKey(e.name) === Board.nameKey(name) && Math.abs(e.time - time) < 0.002);
     }
     // the new record is now the leader ghost (the server saved the same run), ready for the next race
-    if (ghost && ranks.all === 0) leader = { track, ghost: { name, time, body: profile.body, samples: recording, air }, loading: null };
+    if (ghost && ranks.all === 0) leader = { track, ghost: { name, time, body: car, samples: recording, air }, loading: null };
   } catch (e) {
     error = e.refused ? e.message : 'Couldn\'t reach the leaderboard, so this time wasn\'t saved online.';
   }
@@ -1017,7 +1032,8 @@ function stepCar(car, dt, ctl) {
   const sec = tr.special[car.hint ?? 0] >= 0 ? tr.sections[tr.special[car.hint ?? 0]] : null;
   const onRails = !air && sec && sec.type !== 'gap'; // loops and corkscrews steer for you
   const surface = air ? 0 : tr.surf[car.hint ?? 0];
-  const grip = race.map.grip * (surface === 3 ? 0.3 : 1);
+  const C = carStats(car.body);
+  const grip = race.map.grip * (surface === 3 ? Math.min(1, 0.3 * C.ice) : 1) * C.grip;
   if (car.boost > 0) car.boost -= dt;
   if (car.shield > 0) car.shield -= dt;
 
@@ -1031,10 +1047,10 @@ function stepCar(car, dt, ctl) {
   } else {
     const boosting = car.boost > 0;
     const surfaceMax = surface === 1 ? 330 : surface === 2 ? 290 : Infinity;
-    const top = Math.min(car.offroad ? PHYS.offroadMax : PHYS.maxSpeed, surfaceMax) * (boosting ? 1.5 : 1);
+    const top = Math.min(car.offroad ? PHYS.offroadMax * C.grass : PHYS.maxSpeed * C.speed, surfaceMax) * (boosting ? 1.5 : 1);
     // gas/brake are 0..1: keys give 1, the touch joystick gives anything in between
     const gas = ctl.up ? 1 : Math.max(0, ctl.throttle || 0), brake = ctl.down ? 1 : Math.max(0, -(ctl.throttle || 0));
-    const thrust = gas * PHYS.accel * (boosting ? 1.8 : 1) * (vf < 0 ? 2 : 1) + (boosting ? 350 : 0);
+    const thrust = gas * PHYS.accel * C.accel * (boosting ? 1.8 : 1) * (vf < 0 ? 2 : 1) + (boosting ? 350 : 0);
     if (thrust) vf = Math.min(vf + thrust * dt, Math.max(vf, top)); // accelerate up to top speed, never past it
     if (brake) vf -= brake * (vf > 5 ? PHYS.brake : PHYS.accel * 0.6) * dt;
     if (!gas && !brake && !boosting) vf -= vf * 0.9 * dt;
@@ -1042,18 +1058,18 @@ function stepCar(car, dt, ctl) {
     if (vf < -PHYS.reverse) vf = -PHYS.reverse;
     const steer = (ctl.right ? 1 : 0) - (ctl.left ? 1 : 0) || ctl.steer || 0;
     const authority = Math.min(1, Math.abs(vf) / 110) * (vf >= 0 ? 1 : -1);
-    const highSpeedDamp = 1 - 0.3 * Math.min(1, Math.abs(vf) / PHYS.maxSpeed);
+    const highSpeedDamp = 1 - 0.3 * Math.min(1, Math.abs(vf) / (PHYS.maxSpeed * C.speed));
     if (onRails) {
       car.a += angleDiff(tr.pointAt(car.s).angle, car.a) * Math.min(1, 10 * dt);
       if (vf > -20) vf = Math.max(vf, LOOP_MIN_SPEED);
-    } else car.a += steer * PHYS.turn * highSpeedDamp * authority * dt;
+    } else car.a += steer * PHYS.turn * C.turn * highSpeedDamp * authority * dt;
   }
   // hills: slower going up, faster coming down
   if (!air && !onRails) vf -= 650 * tr.slopeAt(car.s) * Math.cos(car.a - tr.pointAt(car.s).angle) * dt;
 
   // World velocity, rotated part of the way toward the new heading (less on ice = slides).
   let vx = cos * vf - sin * vr, vy = sin * vf + cos * vr;
-  const turned = (car.a - prevAngle) * (car.spin > 0 ? 0.1 : 0.55 + 0.45 * grip);
+  const turned = (car.a - prevAngle) * (car.spin > 0 ? 0.1 : Math.min(1, 0.55 + 0.45 * grip));
   const tc = Math.cos(turned), ts = Math.sin(turned);
   [vx, vy] = [vx * tc - vy * ts, vx * ts + vy * tc];
   const nc = Math.cos(car.a), ns = Math.sin(car.a);
@@ -1170,17 +1186,19 @@ function collideCars(me) {
     const d = Math.hypot(dx, dy);
     if (d <= 0 || d >= CAR_R * 2) continue;
     const nx = dx / d, ny = dy / d;
-    // Each player's game pushes its own car, so move only half the overlap, a little per step.
+    // Each player's game pushes its own car, so move only its share of the overlap, a little per step.
     // (Moving the whole overlap every step let a car glued to your bumper fling you along.)
-    const push = Math.min(3, (CAR_R * 2 - d) * 0.5);
+    // The heavier car gets pushed less: share is half for equal cars.
+    const mine = carStats(me.body).mass, theirs = carStats(c.body).mass, share = theirs / (mine + theirs);
+    const push = Math.min(3, (CAR_R * 2 - d) * share);
     me.x += nx * push;
     me.y += ny * push;
     const rel = (me.vx - c.vx) * nx + (me.vy - c.vy) * ny;
     if (rel < 0) {
       const before = Math.hypot(me.vx, me.vy);
-      me.vx -= nx * rel * 0.5;
-      me.vy -= ny * rel * 0.5;
-      const after = Math.hypot(me.vx, me.vy), cap = Math.max(before, PHYS.maxSpeed);
+      me.vx -= nx * rel * share;
+      me.vy -= ny * rel * share;
+      const after = Math.hypot(me.vx, me.vy), cap = Math.max(before, PHYS.maxSpeed * carStats(me.body).speed);
       if (after > cap) { me.vx *= cap / after; me.vy *= cap / after; } // a bump never makes you faster than top speed
       if (rel < -120) Sound.thud();
     }

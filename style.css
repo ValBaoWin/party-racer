@@ -265,6 +265,7 @@ input:focus { border-color: var(--accent); }
 .lb-list .rank { width: 30px; font-family: var(--display); font-weight: 400; color: var(--accent); }
 .lb-list .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-list .tm { font-variant-numeric: tabular-nums; color: var(--muted); }
+.lb-list .car { font-size: 0.75em; font-weight: 400; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .lb-list .empty { background: transparent; color: var(--muted); font-weight: 400; justify-content: center; }
 .lb-mine { min-height: 18px; }
 .hud-target { font-family: 'Rubik'; font-weight: 800; font-size: 14px; color: var(--accent); }
@@ -286,8 +287,10 @@ input:focus { border-color: var(--accent); }
 .body-btn:hover { background: rgba(0,0,0,0.4); }
 .body-btn.sel { border-color: #fff; background: rgba(255,255,255,0.14); }
 .bodies.small .body-btn { font-size: 12px; padding: 5px 9px; }
+.car-info { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.3em; }
 .solo-car { display: flex; align-items: center; gap: 10px; }
 #solo-car-preview { width: 150px; height: 70px; flex: none; }
+.solo-car-pick { flex: 1; min-width: 0; }
 .ghost-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ghost-lbl { font-weight: 700; }
 #ghost-info { margin-top: -4px; }

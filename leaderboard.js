@@ -32,13 +32,13 @@ const thisWeek = (list) => list.filter((e) => e.date && new Date(e.date) >= week
 
 const base = () => SUPABASE_URL.replace(/\/$/, '');
 
-// period: 'week' or 'all' -> [{ name, time }] fastest first.
-// Reads go straight to the database (browsers may only read track, name, time).
+// period: 'week' or 'all' -> [{ name, time, body }] fastest first (body: the car the time was set in).
+// Reads go straight to the database (browsers may only read track, name, time, body).
 export async function topTimes(track, period = 'all') {
   if (!isOnline) return fastest(period === 'week' ? thisWeek(readLocal(track)) : readLocal(track));
   const table = period === 'week' ? 'times_week' : 'times';
   // read extra rows so the board still has 5 different racers after repeats are dropped
-  const res = await fetch(`${base()}/rest/v1/${table}?track=eq.${encodeURIComponent(track)}&select=name,time&order=time.asc&limit=100`, {
+  const res = await fetch(`${base()}/rest/v1/${table}?track=eq.${encodeURIComponent(track)}&select=name,time,body&order=time.asc&limit=100`, {
     headers: { apikey: SUPABASE_KEY },
   });
   if (!res.ok) throw new Error(`Leaderboard error ${res.status}`);
@@ -69,8 +69,8 @@ export async function leaderGhost(track) {
   return (await res.json())[0] || null;
 }
 
-export async function submitTime(track, name, time, path = [], ghost = null) {
-  const entry = { name: name.slice(0, 16), time: Math.round(time * 1000) / 1000, date: new Date().toISOString() };
+export async function submitTime(track, name, time, path = [], ghost = null, car = 'racer') {
+  const entry = { name: name.slice(0, 16), time: Math.round(time * 1000) / 1000, body: car, date: new Date().toISOString() };
   if (!isOnline) {
     // keep whatever is still on either board
     const all = [...readLocal(track), entry];
@@ -81,7 +81,7 @@ export async function submitTime(track, name, time, path = [], ghost = null) {
   const res = await fetch(`${base()}/functions/v1/submit-time`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ track, name: entry.name, time: entry.time, path, ...(ghost ? { ghost } : {}) }),
+    body: JSON.stringify({ track, name: entry.name, time: entry.time, path, car, ...(ghost ? { ghost } : {}) }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || `Leaderboard error ${res.status}`), { refused: res.status < 500 });
