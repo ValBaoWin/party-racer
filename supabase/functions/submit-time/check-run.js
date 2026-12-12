@@ -4,6 +4,9 @@
 // MAPS and getTrack) and checks that the replay is a real 3-lap drive:
 //   - the number of samples matches the time (the clock can't be faked without making the replay longer)
 //   - the car never goes faster than the game allows (top speed, more just after a boost pad)
+//   - nor faster than the car's physics allow where it is: it starts from a standstill, speeds up at the
+//     game's acceleration, and slows to grass speed on the grass (a forged line across the grass at top
+//     speed is refused)
 //   - the car stays inside the barriers
 //   - it actually drives all 3 laps (jumps across the track get no credit, as in the game)
 // Returns null when the run is fine, or a short reason it was refused.
@@ -25,6 +28,13 @@ const CORNER = 450 + 50;
 const WINDOW = 20; // speed is checked over 20 samples (1 s): samples are taken on screen frames, so each
                    // one can be a frame late, which makes single steps look faster than they were
 const JITTER = 0.06; // seconds of timing slack per window (a few screen frames)
+// The car's physics (PHYS and stepCar in game.js), with a little slack, for the most speed it can have.
+const ACCEL = 430 * 1.15, BOOST_ACCEL = 430 * 1.8 + 350;
+const ROAD_TOP = 520, GRASS_TOP = 210, OFFROAD_AT = 10 + 15; // offroad past half + 10 (+ rounding)
+const DOWNHILL = 650; // speed gained per second per unit of downhill slope
+const LONG_WINDOW = 100; // a second, longer check (5 s) where frame timing matters less
+const FLIGHT = 1.2; // seconds a car can still be flying after the end of a jump's gap (keeps its speed)
+const LOOP_SPEED = 230; // LOOP_MIN_SPEED in game.js: loops keep the car at least this fast
 
 export function checkRun(trackId, time, path) {
   const map = globalThis.MAPS.find((m) => m.id === trackId);
@@ -41,6 +51,10 @@ export function checkRun(trackId, time, path) {
   const near0 = tr.nearest(path[0], path[1]);
   let hint = near0.i, s = near0.s, progress = 0, boostUntil = -1;
   const steps = [0], boosted = [false]; // distance moved into each sample, and whether a boost was allowed
+  // most distance the car's physics allow into each sample, and the speed limit it comes from
+  const reach = [0], limit = [0];
+  let env = 0; // the most speed the car can have now: it starts from a standstill
+  let flyUntil = -1;
   if (near0.d > tr.half[near0.i] + tr.runoffAt[near0.i] + EDGE_SLACK) return 'Replay starts off the track';
 
   for (let k = 1; k < n; k++) {
@@ -60,13 +74,39 @@ export function checkRun(trackId, time, path) {
       if (near.d > tr.half[near.i] + tr.runoffAt[near.i] + EDGE_SLACK) return 'Car left the track';
       if (tr.boosts.some((b) => { const a = tr.wrap(b - s); return a <= Math.max(0, ds) + 40; })) boostUntil = t + BOOST_WINDOW;
     }
-    steps.push(respawn ? 0 : Math.hypot(x - px, y - py));
+    // a loop the car was too slow for rolls it back: that move isn't driving
+    const rollback = ds < -20 && tr.sections.some((sec) => sec.type === 'loop' && Math.abs(tr.wrap(near.s - sec.s0 + 40 + L / 2) - L / 2) < 60);
+    steps.push(respawn || rollback ? 0 : Math.hypot(x - px, y - py));
     boosted.push(t <= boostUntil);
+
+    // speed the physics allow here: road or grass top speed (more downhill or boosted), reached at the
+    // game's acceleration, and lost again only gradually when going past it
+    const at = tr.sectionAt(near.s);
+    if (at && at.sec.type === 'gap') flyUntil = t + FLIGHT; // flying off a jump: no grip, speed is kept
+    const flying = t <= flyUntil;
+    const offroad = near.d > tr.half[near.i] + OFFROAD_AT;
+    const down = Math.max(0, -tr.slopeAt(near.s)) * DOWNHILL;
+    const boost = t <= boostUntil;
+    let top = ((offroad ? GRASS_TOP : ROAD_TOP) * (boost ? 1.5 : 1) + down / 2.5) * 1.03 + 8;
+    if (at && at.sec.type === 'loop') top = Math.max(top, LOOP_SPEED * 1.03 + 8);
+    if (respawn) env = Math.max(env, top);
+    const start = env;
+    if (env < top) env = Math.min(top, env + ((boost ? BOOST_ACCEL : ACCEL) + down) * STEP);
+    else if (!flying) env = top + (env - top) * Math.exp(-(offroad ? 3.5 : 2.5) * 0.8 * STEP);
+    env = Math.max(env, 0);
+    reach.push((start + env) / 2 * STEP);
+    limit.push(Math.max(start, env));
     if (steps[k] > BOOST_OK * (STEP + JITTER)) return 'Car went faster than possible';
     if (k >= WINDOW) {
       let dist = 0, boost = false;
       for (let j = k - WINDOW + 1; j <= k; j++) { dist += steps[j]; boost = boost || boosted[j]; }
       if (dist > (boost ? BOOST_OK : SPEED_OK) * (WINDOW * STEP + JITTER) + 4) return 'Car went faster than possible';
+    }
+    for (const W of [WINDOW, LONG_WINDOW]) {
+      if (k < W) continue;
+      let dist = 0, allowed = 0, fastest = 0;
+      for (let j = k - W + 1; j <= k; j++) { dist += steps[j]; allowed += reach[j]; fastest = Math.max(fastest, limit[j]); }
+      if (dist > allowed + fastest * JITTER + 6) return 'Car went faster than possible';
     }
     // A bigger jump gets no lap credit, exactly like the game, so it can't help: the laps still have to be
     // driven. A corner flip (see CORNER) is credited, as in the game.

@@ -59,7 +59,17 @@ export function qualifies(list, time, name) {
 
 // Writes go through the submit-time Edge Function, which checks the time and name.
 // Throws an Error whose message can be shown to the player when the time is refused.
-export async function submitTime(track, name, time, path = []) {
+// The track's leader ghost (the record run's replay) -> { name, time, body, samples, air } or null.
+export async function leaderGhost(track) {
+  if (!isOnline) return null;
+  const res = await fetch(`${base()}/rest/v1/ghosts?track=eq.${encodeURIComponent(track)}&select=name,time,body,samples,air`, {
+    headers: { apikey: SUPABASE_KEY },
+  });
+  if (!res.ok) throw new Error(`Ghost error ${res.status}`);
+  return (await res.json())[0] || null;
+}
+
+export async function submitTime(track, name, time, path = [], ghost = null) {
   const entry = { name: name.slice(0, 16), time: Math.round(time * 1000) / 1000, date: new Date().toISOString() };
   if (!isOnline) {
     // keep whatever is still on either board
@@ -71,7 +81,7 @@ export async function submitTime(track, name, time, path = []) {
   const res = await fetch(`${base()}/functions/v1/submit-time`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ track, name: entry.name, time: entry.time, path }),
+    body: JSON.stringify({ track, name: entry.name, time: entry.time, path, ...(ghost ? { ghost } : {}) }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || `Leaderboard error ${res.status}`), { refused: res.status < 500 });

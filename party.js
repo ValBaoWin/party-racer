@@ -1,6 +1,6 @@
 // The party "server", run inside the host's browser. Every player (the host included) talks to it
 // with plain message objects; it keeps the lobby, starts races, hands out items and decides results.
-import { cleanName, isOffensive } from './names.js?v=s7';
+import { cleanName, isOffensive } from './names.js?v=s8';
 
 const MAX_PLAYERS = 8;
 const MODES = ['race', 'fun'];

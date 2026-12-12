@@ -11,6 +11,8 @@ const ANYWHERE = [
   'fuck', 'shit', 'bitch', 'cunt', 'pussy', 'whore', 'slut', 'bastard', 'asshole', 'asshat',
   'nigger', 'nigga', 'faggot', 'retard', 'penis', 'vagina', 'porn', 'nazi', 'hitler', 'twat',
   'jizz', 'dildo', 'molest', 'pedophile', 'kike', 'chink', 'dickhead', 'cocksucker', 'wetback', 'biatch',
+  // spellings the rules above don't reach
+  'nikker', 'nigguh', 'nlgger', 'nlgga', 'kneegrow', 'retrd', 'rtard', 'butthole', 'killyourself', 'siegheil',
 ];
 // Also blocked anywhere, but without the swapped-letter spellings, which would catch normal words
 // (sucks swapped is skus, as in discus).
@@ -19,14 +21,26 @@ const ANYWHERE_NO_SWAPS = ['sucks']; // ERICSUCKS: names that put another player
 // inside normal words: class, title, cocktail, analysis, grape, spice, raccoon.
 const WHOLE = [
   'ass', 'dick', 'cock', 'cum', 'tit', 'tits', 'fag', 'anal', 'sex', 'rape', 'rapist',
-  'spic', 'coon', 'pedo', 'boob', 'wank', 'tranny', 'dyke', 'kys',
+  'spic', 'coon', 'pedo', 'boob', 'wank', 'tranny', 'dyke', 'kys', 'niga',
 ];
 const ENDINGS = ['', 's', 'es', 'y', 'er', 'ers', 'ing', 'head', 'face', 'hole', 'wad', 'bag', 'sucker', 'lick', 'licker', 'boy', 'man'];
 // Real words that contain a blocked spelling once disguises are undone.
 const ALLOWED = ['scunthorpe', 'penistone', 'shiitake', 'shitake', 'matsushita', 'knut', 'result', 'insult', 'consult', 'sultan', 'sultry'];
 
 const LEET = { 0: 'o', 3: 'e', 4: 'a', '@': 'a', 5: 's', $: 's', 7: 't', '+': 't', 8: 'b', 9: 'g', 6: 'g', '!': 'i' };
-const LOOKALIKE = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', х: 'x', у: 'y', і: 'i', ј: 'j', к: 'k', м: 'm', т: 't', в: 'b', н: 'h' };
+const LOOKALIKE = {
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', х: 'x', у: 'y', і: 'i', ј: 'j', к: 'k', м: 'm', т: 't', в: 'b', н: 'h',
+  ԁ: 'd', һ: 'h', ӏ: 'l', ԛ: 'q', ѕ: 's', ԝ: 'w', // more Cyrillic
+  α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x', ϲ: 'c', ς: 'c', ƒ: 'f', ʃ: 'sh', ɡ: 'g', // Greek, IPA
+  ᴀ: 'a', ʙ: 'b', ᴄ: 'c', ᴅ: 'd', ᴇ: 'e', ꜰ: 'f', ɢ: 'g', ʜ: 'h', ɪ: 'i', ᴊ: 'j', ᴋ: 'k', ʟ: 'l', ᴍ: 'm', ɴ: 'n', // small capitals
+  ᴏ: 'o', ᴘ: 'p', ʀ: 'r', ꜱ: 's', ᴛ: 't', ᴜ: 'u', ᴠ: 'v', ᴡ: 'w', ʏ: 'y', ᴢ: 'z',
+};
+// Letters in boxes and flags (🅽 🅸 🅶, 🇳 🇮 🇬) -> a-z
+const BOXED = [0x1f130, 0x1f150, 0x1f170, 0x1f1e6];
+const unbox = (c) => {
+  const cp = c.codePointAt(0), from = BOXED.find((b) => cp >= b && cp < b + 26);
+  return from == null ? c : String.fromCharCode(97 + cp - from);
+};
 
 const soundAlike = (s) => s.replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/x/g, 'ks').replace(/v/g, 'u');
 // Strict form squeezes every repeat (fuuuck -> fuk); loose form keeps doubles (asss -> ass, but niger stays niger).
@@ -76,7 +90,8 @@ function readings(name) {
 }
 
 function baseReadings(name) {
-  const folded = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/./gu, (c) => LOOKALIKE[c] || c);
+  const folded = name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/\p{So}/gu, unbox).toLowerCase()
+    .replace(/./gu, (c) => LOOKALIKE[c] || c).replace(/\|\\\|/g, 'n'); // |\| is an N
   const out = [];
   // A symbol inside a short word, after its first one or two letters, can also hide a letter (n/gg3r, sh-t,
   // f/ck): read it as * too. Only there, because elsewhere symbols join words (evan=MC^3, mc.enjoyer).
@@ -92,27 +107,37 @@ function baseReadings(name) {
   return out;
 }
 
-function containsBlocked(word) {
+function containsBlocked(word, minLength = 0) {
   let w = word;
   for (const ok of ALLOWED) w = w.split(ok).join(' ');
   for (const [form, squeeze] of [['strict', strict], ['loose', loose]]) {
     const parts = w.split(' ').map((p) => squeeze(soundAlike(p)));
-    for (const part of parts) for (const bad of ANYWHERE_SETS[form]) if (part.includes(bad)) return true;
+    for (const part of parts) for (const bad of ANYWHERE_SETS[form]) if (bad.length >= minLength && part.includes(bad)) return true;
   }
   return false;
 }
+// Blocked even when spread over several words (kill your self)
+const PHRASES = ['killyourself', 'killurself'];
 
 function isBlockedWhole(word) {
   return WHOLE_SETS.strict.has(strict(soundAlike(word))) || WHOLE_SETS.loose.has(loose(soundAlike(word)));
 }
 
 export function isOffensive(name) {
+  if (/1488/.test(name)) return true;
   for (const reading of readings(name)) {
+    if (/kkk/.test(reading.replace(/[^a-z]/g, ''))) return true;
     const words = reading.split(/[^a-z]+/).filter(Boolean);
     const candidates = [...words];
     // f u c k / f.u.c.k / fu ck: names split into short pieces are also checked joined together
     if (words.length > 1 && words.some((w) => w.length <= 2)) candidates.push(words.join(''));
     if (candidates.some(containsBlocked) || candidates.some(isBlockedWhole)) return true;
+    // nig ger, sieg heil: a long blocked word split into two short pieces. Only long words (5+ letters)
+    // and short pieces, because two normal words often spell a short one across the gap (Nina Asia).
+    for (let i = 0; i + 1 < words.length; i++) {
+      if (words[i].length <= 5 && words[i + 1].length <= 5 && containsBlocked(words[i] + words[i + 1], 5)) return true;
+    }
+    if (PHRASES.some((p) => words.join('').includes(p))) return true;
   }
   return false;
 }

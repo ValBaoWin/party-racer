@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=s2">
+  <link rel="stylesheet" href="style.css?v=s3">
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -91,7 +91,10 @@
             <canvas id="solo-car-preview" width="150" height="70"></canvas>
             <div id="solo-bodies" class="bodies small"></div>
           </div>
-          <label class="ghost-toggle"><input type="checkbox" id="solo-ghost"> Race my ghost 👻 <span id="ghost-info" class="muted"></span></label>
+          <div class="ghost-row"><span class="ghost-lbl">Ghost 👻</span>
+            <div class="tabs" id="ghost-modes"><button data-mode="off">Off</button><button data-mode="mine">My best</button><button data-mode="leader">Leader</button></div>
+          </div>
+          <div id="ghost-info" class="muted small-text"></div>
           <label class="lbl" for="solo-name">Your name</label>
           <input id="solo-name" maxlength="16" placeholder="Your name" autocomplete="off">
           <button id="btn-solo-go" class="btn big go">Race 3 laps</button>
@@ -211,6 +214,6 @@
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="maps.js?v=s2"></script>
   <script src="track.js?v=s4"></script>
-  <script type="module" src="game.js?v=s8"></script>
+  <script type="module" src="game.js?v=s10"></script>
 </body>
 </html>

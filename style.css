@@ -288,8 +288,9 @@ input:focus { border-color: var(--accent); }
 .bodies.small .body-btn { font-size: 12px; padding: 5px 9px; }
 .solo-car { display: flex; align-items: center; gap: 10px; }
 #solo-car-preview { width: 150px; height: 70px; flex: none; }
-.ghost-toggle { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
-.ghost-toggle input { width: 18px; height: 18px; accent-color: var(--go); }
+.ghost-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ghost-lbl { font-weight: 700; }
+#ghost-info { margin-top: -4px; }
 .tabs { display: flex; gap: 6px; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 999px; align-self: flex-start; }
 .tabs button { font: 700 13px 'Rubik', sans-serif; color: var(--muted); background: transparent; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
 .tabs button.sel { background: var(--accent); color: #1a1030; }

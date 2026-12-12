@@ -1,7 +1,7 @@
 import * as R from './render3d.js?v=s2';
-import { PartyRoom } from './party.js?v=s7';
-import * as Board from './leaderboard.js?v=s4';
-import { nameProblem, cleanName } from './names.js?v=s7';
+import { PartyRoom } from './party.js?v=s8';
+import * as Board from './leaderboard.js?v=s5';
+import { nameProblem, cleanName } from './names.js?v=s8';
 
 const $ =(sel) => document.querySelector(sel);
 const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#2fe08b', '#18dcff', '#4b7bec', '#a55eea', '#ff6bcb', '#f5f6fa', '#3d3d4e'];
@@ -550,6 +550,7 @@ function renderLobby() {
 const SOLO_LAPS = 3;
 const GHOST_STEP = 0.05; // seconds between ghost samples
 const GHOST_COLOR = '#bfeaff';
+const LEADER_COLOR = '#ffd23f';
 const PERIODS = { week: 'This week', all: 'All time' };
 const solo = {
   map: null,
@@ -568,7 +569,48 @@ function saveGhost(track, time, samples, air) {
   try { localStorage.setItem(`pr_ghost_${track}`, JSON.stringify({ time, body: profile.body, samples, air })); } catch (e) { return false; }
   return true;
 }
-const ghostEnabled = () => localStorage.getItem('pr_ghost_on') !== '0';
+// Which ghost to race: off, mine (this device's best run) or leader (the record run, from the server).
+const GHOST_MODES = ['off', 'mine', 'leader'];
+function ghostMode() {
+  const saved = localStorage.getItem('pr_ghost_mode');
+  if (GHOST_MODES.includes(saved)) return saved;
+  return localStorage.getItem('pr_ghost_on') === '0' ? 'off' : 'mine';
+}
+// The leader ghost of the selected track: { track, ghost (or null), loading }.
+let leader = { track: null, ghost: null, loading: null };
+function fetchLeaderGhost(track) {
+  if (leader.track === track && (leader.ghost || leader.loading)) return leader.loading || Promise.resolve();
+  leader = { track, ghost: null, loading: null };
+  leader.loading = Board.leaderGhost(track)
+    .then((g) => { if (leader.track === track) leader.ghost = g && Array.isArray(g.samples) && g.samples.length >= 8 ? g : null; })
+    .catch(() => {})
+    .finally(() => { if (leader.track === track) { leader.loading = null; showGhostInfo(); } });
+  return leader.loading;
+}
+// The leader ghost only counts while it is the run of the current #1 time (a removed time hides its ghost).
+function leaderGhostFor(track, lists) {
+  const top = lists && lists.all && lists.all[0];
+  const g = leader.track === track ? leader.ghost : null;
+  return g && top && Board.nameKey(top.name) === Board.nameKey(g.name) && Math.abs(top.time - g.time) < 0.002 ? g : null;
+}
+function showGhostInfo() {
+  const mode = ghostMode(), id = solo.map;
+  document.querySelectorAll('#ghost-modes button').forEach((b) => b.classList.toggle('sel', b.dataset.mode === mode));
+  let text = '';
+  if (mode === 'mine') {
+    const ghost = loadGhost(id);
+    text = ghost ? `Your best run (${fmtTime(ghost.time)})` : 'Finish a run to make one';
+  } else if (mode === 'leader') {
+    const top = solo.lists.all[0], g = leaderGhostFor(id, solo.lists);
+    if (leader.track === id && leader.loading) text = 'Loading the record run…';
+    else if (g) text = `${g.name}'s record run (${fmtTime(g.time)})`;
+    else if (top) text = 'This record has no replay yet. The next record saves one';
+    else text = 'No record yet. Set one and everyone can race it';
+  }
+  const info = $('#ghost-info');
+  info.textContent = text;
+  info.classList.toggle('hidden', !text);
+}
 
 function initSolo() {
   const mapsEl = $('#solo-maps');
@@ -592,10 +634,14 @@ function initSolo() {
     $('#name').value = profile.name;
   });
   addCarPicker($('#solo-bodies'), $('#solo-car-preview'));
-  const ghostBox = $('#solo-ghost');
-  ghostBox.checked = ghostEnabled();
-  ghostBox.onchange = () => localStorage.setItem('pr_ghost_on', ghostBox.checked ? '1' : '0');
-  document.querySelectorAll('.tabs button').forEach((b) => {
+  document.querySelectorAll('#ghost-modes button').forEach((b) => {
+    b.onclick = () => {
+      localStorage.setItem('pr_ghost_mode', b.dataset.mode);
+      if (b.dataset.mode === 'leader') fetchLeaderGhost(solo.map);
+      showGhostInfo();
+    };
+  });
+  document.querySelectorAll('.tabs:not(#ghost-modes) button').forEach((b) => {
     b.onclick = () => {
       solo.period = b.dataset.period;
       localStorage.setItem('pr_board_period', solo.period);
@@ -626,14 +672,15 @@ async function selectSoloTrack(id) {
   document.querySelectorAll('#solo-maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === id));
   $('#lb-title').textContent = `Top ${Board.TOP_N} · ${map.name}`;
   showMyBest();
-  const ghost = loadGhost(id);
-  $('#ghost-info').textContent = ghost ? `(${fmtTime(ghost.time)})` : '(finish a run to make one)';
+  if (ghostMode() === 'leader') fetchLeaderGhost(id);
+  showGhostInfo();
   $('#lb-list').innerHTML = '<li class="empty">Loading…</li>';
   try {
     const lists = await Board.topBoth(id);
     if (solo.map !== id) return;
     solo.lists = lists;
     renderBoards();
+    showGhostInfo();
   } catch (e) {
     if (solo.map === id) $('#lb-list').innerHTML = '<li class="empty">Couldn\'t load the leaderboard</li>';
   }
@@ -650,7 +697,7 @@ function showMyBest() {
 
 function renderBoards() {
   showMyBest();
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('sel', b.dataset.period === solo.period));
+  document.querySelectorAll('.tabs:not(#ghost-modes) button').forEach((b) => b.classList.toggle('sel', b.dataset.period === solo.period));
   const where = Board.isOnline ? 'from everyone' : 'on this device';
   $('#lb-source').textContent = solo.period === 'week' ? `Fastest 3-lap times this week ${where} · resets Monday (UTC)` : `Fastest 3-lap times ever ${where}`;
   renderBoard($('#lb-list'), solo.lists[solo.period], solo.ranks[solo.period]);
@@ -685,11 +732,13 @@ function startSoloRace() {
   app.room = { code: 'SOLO', hostId: 'solo', state: 'racing', settings: {}, players: [{ id: 'solo', name, color: profile.color, body: profile.body }] };
   startRace({ map: solo.map, mode: 'race', laps: SOLO_LAPS, grid: ['solo'] }, 4000);
   solo.ranks = { week: -1, all: -1 };
-  Object.assign(race, { solo: true, boards: solo.lists, recording: [], recAir: {}, nextSample: 0, ghost: null, ghostPose: null });
-  const ghost = ghostEnabled() && loadGhost(solo.map);
+  Object.assign(race, { solo: true, boards: solo.lists, recording: [], recAir: {}, nextSample: 0, ghost: null, ghostPose: null, ghostLabel: 'Ghost' });
+  const mode = ghostMode();
+  const ghost = mode === 'leader' ? leaderGhostFor(solo.map, solo.lists) : mode === 'mine' ? loadGhost(solo.map) : null;
   if (ghost && ghost.samples && ghost.samples.length >= 8) {
     race.ghost = ghost;
-    R.setGhost(GHOST_COLOR, ghost.body);
+    race.ghostLabel = mode === 'leader' ? 'Leader' : 'Ghost';
+    R.setGhost(mode === 'leader' ? LEADER_COLOR : GHOST_COLOR, ghost.body);
   }
 }
 
@@ -748,7 +797,7 @@ function updateSoloHud(me) {
   ghostEl.classList.toggle('hidden', ghostT == null);
   if (ghostT != null) {
     const delta = race.clock - ghostT;
-    ghostEl.textContent = `Ghost ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}`;
+    ghostEl.textContent = `${race.ghostLabel} ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}`;
     ghostEl.classList.toggle('ahead', delta < 0);
   }
 }
@@ -766,11 +815,17 @@ async function finishSolo(time, recording, air) {
     // the replay (x, y every GHOST_STEP) goes along so the server can check the run was real
     const path = [];
     for (let i = 0; recording && i + 1 < recording.length; i += 4) path.push(recording[i], recording[i + 1]);
-    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time, path);
+    // a run that may be the new record also sends its full ghost, so everyone can race it
+    const record = !lists.all[0] || time < lists.all[0].time;
+    const ghost = record && recording && recording.length >= 8 ? { samples: recording, air, body: profile.body } : null;
+    if (Board.isOnline || onBoard) await Board.submitTime(track, name, time, path, ghost);
+    if (ghost) leader = { track: null, ghost: null, loading: null }; // load the new leader ghost next time
     if (onBoard) {
       lists = await Board.topBoth(track);
       for (const p of Object.keys(PERIODS)) ranks[p] = lists[p].findIndex((e) => Board.nameKey(e.name) === Board.nameKey(name) && Math.abs(e.time - time) < 0.002);
     }
+    // the new record is now the leader ghost (the server saved the same run), ready for the next race
+    if (ghost && ranks.all === 0) leader = { track, ghost: { name, time, body: profile.body, samples: recording, air }, loading: null };
   } catch (e) {
     error = e.refused ? e.message : 'Couldn\'t reach the leaderboard, so this time wasn\'t saved online.';
   }
@@ -1370,7 +1425,7 @@ function updateHud() {
   $('#board').innerHTML = ranked.map((c, i) => {
     const place = race.places.get(c.id);
     const safe = c.name.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
-    return `<li class="${c === me ? 'me' : ''}"><span class="pl">${i + 1}</span><span class="dot" style="background:${c.color}"></span>${safe}${place ? '<span class="fin">🏁</span>' : ''}</li>`;
+    return `<li class="${c === me ? 'me' : ''}"><span class="pl">${i + 1}</span><span class="dot" style="background:${safeColor(c.color)}"></span>${safe}${place ? '<span class="fin">🏁</span>' : ''}</li>`;
   }).join('');
 
   const slot = $('#hud-item');
@@ -1444,7 +1499,7 @@ function showResults(order) {
     const li = document.createElement('li');
     li.style.animationDelay = `${i * 0.08}s`;
     const medal = p.time == null ? '–' : ['🥇', '🥈', '🥉'][i] || ordinal(i + 1);
-    li.innerHTML = `<span class="medal">${medal}</span><span class="dot" style="width:14px;height:14px;border-radius:50%;background:${p.color}"></span><span class="nm"></span><span class="t">${fmtTime(p.time)}</span>`;
+    li.innerHTML = `<span class="medal">${medal}</span><span class="dot" style="width:14px;height:14px;border-radius:50%;background:${safeColor(p.color)}"></span><span class="nm"></span><span class="t">${fmtTime(p.time)}</span>`;
     li.querySelector('.nm').textContent = p.name + (p.id === app.me ? ' (you)' : '');
     list.appendChild(li);
   });
@@ -1465,15 +1520,34 @@ function updateResultsButtons() {
 
 // ------------------------------------------------------------------ server messages
 
+// Party messages come from the host's browser, which its owner can change: clean what gets shown, so a
+// changed host can't put HTML into other players' pages (colors go into style attributes).
+const COLOR_OK = /^#[0-9a-fA-F]{6}$/;
+const safeColor = (c) => (COLOR_OK.test(String(c)) ? c : '#888888');
+function cleanPlayer(p) {
+  p = p && typeof p === 'object' ? p : {};
+  const name = cleanName(p.name).slice(0, 16);
+  return {
+    ...p, id: String(p.id), name: name && !nameProblem(name) ? name : 'Racer', color: safeColor(p.color),
+    body: R.BODIES.some((b) => b.id === p.body) ? p.body : 'racer', time: Number.isFinite(p.time) ? p.time : null,
+  };
+}
+function cleanRoom(room) {
+  room = room && typeof room === 'object' ? room : {};
+  return { ...room, code: String(room.code || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12), players: Array.isArray(room.players) ? room.players.slice(0, 8).map(cleanPlayer) : [] };
+}
+
 const handlers = {
   joined(m) {
     app.me = m.you;
+    m.room = cleanRoom(m.room);
     app.room = m.room;
     history.replaceState(null, '', `?party=${m.room.code}`);
     if (m.room.state === 'racing' && m.room.race) startRace(m.room.race, 0);
     else { show('lobby'); renderLobby(); }
   },
   room(m) {
+    m.room = cleanRoom(m.room);
     app.room = m.room;
     if (m.room.state === 'lobby' && app.screen === 'game') {
       leaveRaceView();
@@ -1551,7 +1625,7 @@ const handlers = {
   results(m) {
     if (!race) return;
     race.endsAt = null;
-    showResults(m.order);
+    showResults(Array.isArray(m.order) ? m.order.slice(0, 8).map(cleanPlayer) : []);
   },
   left(m) {
     if (!race) return;
