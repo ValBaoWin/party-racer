@@ -379,14 +379,106 @@
     }
     return cmds;
   }
+  // From Dec 13 2026: 3 long laps. The route is the outline of a random blob of grid cells (columns and
+  // rows of different widths): an outline never crosses itself, thin arms of the blob become hairpins
+  // and its steps become chicanes. Every corner is a tight 90.
+  const GRID_FROM = '2026-12-13';
+  const GRID_LEN = 16800; // lap length: a fast 3-lap run takes about 1:30
+  const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  function gridRoute(r) {
+    const N = 8;
+    const cw = Array.from({ length: N }, () => 520 + Math.round(r() * 6) * 50);
+    const rh = Array.from({ length: N }, () => 520 + Math.round(r() * 6) * 50);
+    const filled = new Set(), id = (x, y) => x + ',' + y, has = (x, y) => filled.has(id(x, y));
+    filled.add(id(4, 4));
+    const cells = 12 + Math.floor(r() * 7);
+    while (filled.size < cells) {
+      const cands = [];
+      for (const k of filled) {
+        const [x, y] = k.split(',').map(Number);
+        for (const [dx, dy] of SIDES) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N || has(nx, ny)) continue;
+          cands.push([nx, ny, SIDES.filter(([a, b]) => has(nx + a, ny + b)).length]);
+        }
+      }
+      const thin = cands.filter((c) => c[2] === 1), pool = thin.length && r() < 0.8 ? thin : cands; // grow thin arms
+      const [nx, ny] = pool[Math.floor(r() * pool.length)];
+      filled.add(id(nx, ny));
+    }
+    // no pinches (cells touching only at a corner) and no holes, so the outline is one clean loop
+    for (let x = -1; x < N; x++) for (let y = -1; y < N; y++) {
+      const a = has(x, y), b = has(x + 1, y), c = has(x, y + 1), d = has(x + 1, y + 1);
+      if (a === d && b === c && a !== b) return null;
+    }
+    const seen = new Set([id(-1, -1)]), todo = [[-1, -1]];
+    while (todo.length) {
+      const [x, y] = todo.pop();
+      for (const [dx, dy] of SIDES) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < -1 || ny < -1 || nx > N || ny > N || has(nx, ny) || seen.has(id(nx, ny))) continue;
+        seen.add(id(nx, ny)); todo.push([nx, ny]);
+      }
+    }
+    if (seen.size + filled.size !== (N + 2) * (N + 2)) return null;
+    // outline edges, clockwise on screen (y down), each from one grid corner to the next
+    const out = new Map();
+    for (const k of filled) {
+      const [x, y] = k.split(',').map(Number);
+      if (!has(x, y - 1)) out.set(id(x, y), [x + 1, y, 0, cw[x]]);
+      if (!has(x + 1, y)) out.set(id(x + 1, y), [x + 1, y + 1, 1, rh[y]]);
+      if (!has(x, y + 1)) out.set(id(x + 1, y + 1), [x, y + 1, 2, cw[x]]);
+      if (!has(x - 1, y)) out.set(id(x, y + 1), [x, y, 3, rh[y]]);
+    }
+    const runs = []; // [direction 0 E 1 S 2 W 3 N, length]
+    let at = out.keys().next().value;
+    for (let n = 0; n < out.size; n++) {
+      const [x, y, dir, len] = out.get(at);
+      if (runs.length && runs[runs.length - 1][0] === dir) runs[runs.length - 1][1] += len; else runs.push([dir, len]);
+      at = id(x, y);
+    }
+    if (runs.length > 1 && runs[0][0] === runs[runs.length - 1][0]) runs[0][1] += runs.pop()[1];
+    // start halfway along the longest run
+    const longest = runs.reduce((m, run, i) => (run[1] > runs[m][1] ? i : m), 0);
+    const loop = runs.slice(longest).concat(runs.slice(0, longest));
+    const rad = loop.map(() => 150 + r() * 80); // corner after each run
+    const cmds = [['s', (loop[0][1] - rad[loop.length - 1] - rad[0]) / 2]];
+    for (let i = 0; i < loop.length; i++) {
+      if (i > 0) cmds.push(['s', loop[i][1] - rad[i - 1] - rad[i]]);
+      const next = loop[(i + 1) % loop.length][0];
+      cmds.push([(next - loop[i][0] + 4) % 4 === 1 ? 'r' : 'l', 90, rad[i]]);
+    }
+    cmds.push(['s', (loop[0][1] - rad[loop.length - 1] - rad[0]) / 2]);
+    return { cmds, corners: loop.length, straight: Math.max(...loop.map((run) => run[1])) };
+  }
+  function gridDaily(key) {
+    let pts = null, len = 0, best = -Infinity, found = 0, tries = 0;
+    for (; tries < 3000 && found < 25; tries++) {
+      const g = gridRoute(rng(hash(key + '#' + tries)));
+      if (!g) continue;
+      const route = turtle(g.cmds);
+      if (route.gap > 5) continue;
+      const scale = GRID_LEN / selfClear(route, 1).len;
+      if (scale < 0.9 || scale > 1.12) continue;
+      const scaled = route.map(([x, y]) => [x * scale, y * scale]);
+      const check = selfClear(scaled, 460);
+      if (!check.ok) continue;
+      found++;
+      const score = g.corners * 100 - g.straight * scale * 0.15; // the most corners, the shortest longest straight
+      if (score > best) { best = score; pts = scaled; len = check.len; }
+    }
+    return { pts, len, tries };
+  }
+
   const dailyCache = {};
   function dailyMap(key) {
     if (dailyCache[key]) return dailyCache[key];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
-    // Build valid layouts (closed, the right length, no part of the road near another) and keep the twistiest:
-    // the most turning, the shortest longest straight.
+    const grid = key >= GRID_FROM;
     let pts = null, len = 0, best = -Infinity, found = 0, tries = 0;
-    for (; tries < 6000 && found < 15; tries++) {
+    if (grid) ({ pts, len, tries } = gridDaily(key));
+    // Before Dec 13 2026 (5 short laps): valid random walks, keeping the twistiest.
+    for (; !grid && tries < 6000 && found < 15; tries++) {
       const r = rng(hash(key + '#' + tries));
       const cmds = dailyCommands(r);
       if (!cmds) continue;
@@ -416,7 +508,7 @@
     return (dailyCache[key] = {
       id: `daily-${key}`, name: `Daily · ${month} ${d}`, blurb: 'New every day. Narrow, twisty, brutal', difficulty: 3,
       season: 'daily', daily: key, year: y,
-      width: 150, grip: 1, laps: 5, scale: 1, supports: look.supports || 'bank', hills,
+      width: 150, grip: 1, laps: grid ? 3 : 5, scale: 1, supports: look.supports || 'bank', hills,
       theme: look.theme, points: pts,
       features: { narrow: [[n1, n1 + 0.07, 130], [n2, n2 + 0.07, 130]] },
       boxes: [0.2, 0.45, 0.7, 0.9],
