@@ -304,7 +304,7 @@
   // A new track every day, built from the date (Pacific time), so every player and the leaderboard server
   // build the same track with nothing to upload: at midnight the next day's track takes its place.
   // Its id is 'daily-YYYY-MM-DD'. Hard on purpose: narrow, mostly tight turns, hairpins and chicanes,
-  // about 30 s a lap.
+  // 5 short laps (a fast run takes about 1:30).
   const DAY_ZONE = 'America/Los_Angeles';
   function dailyKey(date) {
     return new Intl.DateTimeFormat('en-CA', { timeZone: DAY_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -326,7 +326,7 @@
   }
   // Look of the day: borrowed from a track with open ground (no lava, sea or sky gaps under the road).
   const DAILY_LOOKS = ['meadow', 'forest', 'neon', 'desert', 'candy', 'autumn', 'canyon', 'glacier'];
-  const DAILY_LEN = 10000; // target lap length (a good 3-lap run takes about 1:30)
+  const DAILY_LEN = 10000; // target lap length (about 18 s flat out)
   // Points of the route every ~40 units, to check that no two parts of the track touch.
   function dense(pts) {
     const out = [];
@@ -416,7 +416,7 @@
     return (dailyCache[key] = {
       id: `daily-${key}`, name: `Daily · ${month} ${d}`, blurb: 'New every day. Narrow, twisty, brutal', difficulty: 3,
       season: 'daily', daily: key, year: y,
-      width: 170, grip: 1, scale: 1, supports: look.supports || 'bank', hills,
+      width: 150, grip: 1, laps: 5, scale: 1, supports: look.supports || 'bank', hills,
       theme: look.theme, points: pts,
       features: { narrow: [[n1, n1 + 0.07, 130], [n2, n2 + 0.07, 130]] },
       boxes: [0.2, 0.45, 0.7, 0.9],

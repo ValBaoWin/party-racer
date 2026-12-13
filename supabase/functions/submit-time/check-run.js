@@ -8,7 +8,7 @@
 //     game's acceleration, and slows to grass speed on the grass (a forged line across the grass at top
 //     speed is refused)
 //   - the car stays inside the barriers
-//   - it actually drives all 3 laps (jumps across the track get no credit, as in the game)
+//   - it actually drives all its laps (3, or the map's laps) (jumps across the track get no credit, as in the game)
 // Every limit is the one for the car the run was driven with (CARS in maps.js: top speed, grass speed,
 // acceleration). Old games that don't say which car are checked as the Racer, which drives like every
 // car did before cars had their own handling.
@@ -42,6 +42,7 @@ const LOOP_SPEED = 230; // LOOP_MIN_SPEED in game.js: loops keep the car at leas
 export function checkRun(trackId, time, path, body = 'racer') {
   const map = globalThis.MAPS.find((m) => m.id === trackId) || globalThis.dailyById(trackId);
   if (!map) return 'Unknown track';
+  const laps = map.laps || LAPS; // the daily track is 5 laps
   const car = globalThis.CARS[body] || globalThis.CARS.racer;
   const speedOk = SPEED_OK * car.speed, boostOk = BOOST_OK * car.speed;
   const roadTop = ROAD_TOP * car.speed, grassTop = GRASS_TOP * car.grass;
@@ -124,7 +125,7 @@ export function checkRun(trackId, time, path, body = 'racer') {
     hint = near.i;
   }
   // The game starts the car just behind the line and finishes it at 3 laps, so the replay covers about 3 laps.
-  if (progress < LAPS * L - 300) return 'Replay does not cover 3 laps';
+  if (progress < laps * L - 300) return `Replay does not cover ${laps} laps`;
   return null;
 }
 

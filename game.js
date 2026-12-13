@@ -493,7 +493,7 @@ function initHome() {
 let dailyId = null;
 function syncDaily() {
   const map = dailyMap(dailyKey());
-  if (map && map.id === dailyId) return false;
+  if ((map ? map.id : null) === dailyId) return false; // unchanged (or no track today)
   const i = MAPS.findIndex((m) => m.daily);
   if (i >= 0) MAPS.splice(i, 1);
   if (map) MAPS.push(map);
@@ -620,6 +620,7 @@ function renderLobby() {
 // ------------------------------------------------------------------ solo time trial
 
 const SOLO_LAPS = 3;
+const soloLaps = (id) => ((MAPS.find((m) => m.id === id) || {}).laps || SOLO_LAPS); // the daily track has its own
 const GHOST_STEP = 0.05; // seconds between ghost samples
 const GHOST_COLOR = '#bfeaff';
 const LEADER_COLOR = '#ffd23f';
@@ -900,6 +901,7 @@ async function selectSoloTrack(id) {
   const map = MAPS.find((m) => m.id === id);
   document.querySelectorAll('#solo-maps .map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === id));
   $('#lb-title').textContent = `Top ${Board.TOP_N} · ${map.name}`;
+  $('#btn-solo-go').textContent = `Race ${soloLaps(id)} laps`;
   if (solo.rival && solo.rival.track !== id) solo.rival = null;
   showMyBest();
   showMedals();
@@ -934,7 +936,7 @@ function renderBoards() {
   const daily = solo.map && solo.map.startsWith('daily-');
   document.querySelector('.solo-side .tabs:not(#ghost-modes)').classList.toggle('hidden', !!daily);
   if (daily) {
-    $('#lb-source').textContent = `Today's fastest 3-lap times ${where} · new track at midnight (Pacific)`;
+    $('#lb-source').textContent = `Today's fastest ${soloLaps(solo.map)}-lap times ${where} · new track at midnight (Pacific)`;
     renderBoard($('#lb-list'), solo.lists.all, solo.ranks.all);
     if (race && race.solo) renderBoard($('#results-list'), solo.lists.all, solo.ranks.all);
     return;
@@ -976,7 +978,7 @@ function startSoloRace() {
   Sound.init();
   app.me = 'solo';
   app.room = { code: 'SOLO', hostId: 'solo', state: 'racing', settings: {}, players: [{ id: 'solo', name, color: profile.color, body: profile.body }] };
-  startRace({ map: solo.map, mode: 'race', laps: SOLO_LAPS, grid: ['solo'] }, 4000);
+  startRace({ map: solo.map, mode: 'race', laps: soloLaps(solo.map), grid: ['solo'] }, 4000);
   solo.ranks = { week: -1, all: -1 };
   Object.assign(race, { solo: true, boards: solo.lists, recording: [], recAir: {}, nextSample: 0, ghost: null, ghostPose: null, ghostLabel: 'Ghost' });
   const mode = ghostMode();

@@ -25,7 +25,7 @@ const FASTEST = {
 const SLOWEST = 3600;
 // A daily track's fastest believable time, worked out the same way as FASTEST
 const dailyById = (globalThis as any).dailyById as (id: string) => any;
-const fastestFor = (map: any) => Math.floor(0.75 * LAPS * (globalThis as any).getTrack(map).length / 520);
+const fastestFor = (map: any) => Math.floor(0.75 * (map.laps || LAPS) * (globalThis as any).getTrack(map).length / 520);
 const PER_MINUTE = 6; // submissions per IP per minute (best effort, per function instance)
 
 const CORS = {
@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
 
   const time = body.time;
   if (typeof time !== 'number' || !Number.isFinite(time) || time < fastest || time > SLOWEST) {
-    return reply({ error: `That isn't a possible ${LAPS}-lap time for this track` }, 422);
+    return reply({ error: `That isn't a possible ${daily ? daily.laps : LAPS}-lap time for this track` }, 422);
   }
 
   // The replay must be a real 3-lap drive that fits the time (no speed hacks, shortcuts or made-up times).
